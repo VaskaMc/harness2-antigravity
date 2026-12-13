@@ -57,10 +57,17 @@ jobs:
       - name: Run plugin doctor check
         run: harness2-agy doctor --plugin-dir .
 
+      - name: Smoke test init and cross-surface convert
+        run: |
+          harness2-agy init ci_scaffold --name ci-starter --surface antigravity
+          harness2-agy validate ci_scaffold --surface antigravity
+          harness2-agy convert ci_scaffold --from antigravity --to codex --output ci_codex
+          harness2-agy validate ci_codex --surface codex
+
       - name: Run deterministic verification suite (k=2)
         run: harness2-agy bench --output ci_bench --k 2
 
-      - name: MCP stdio server smoke test (11 tools + 4 resources)
+      - name: MCP stdio server smoke test (12 tools + 4 resources)
         shell: python
         run: |
           import json
@@ -86,6 +93,6 @@ jobs:
           assert len(lines) == 3, f"Expected 3 JSON-RPC responses, got {len(lines)}: {proc.stdout}"
           tools = lines[1]["result"]["tools"]
           resources = lines[2]["result"]["resources"]
-          assert len(tools) == 11, f"Expected 11 MCP tools, got {len(tools)}"
+          assert len(tools) == 12, f"Expected 12 MCP tools, got {len(tools)}"
           assert len(resources) == 4, f"Expected 4 MCP resources, got {len(resources)}"
           print("MCP stdio smoke test passed:", len(tools), "tools,", len(resources), "resources")

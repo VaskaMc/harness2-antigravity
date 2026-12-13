@@ -9,17 +9,12 @@ materialization, and bridges into ``Ledger``, ``validate``, ``assign_ids``, and
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
-import threading
-import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from harness2_agy._io import atomic_write_json, file_lock
 from harness2_agy.context import assert_no_grader_verdicts
 from harness2_agy.ledger import Ledger
 from harness2_agy.library import Library
@@ -28,7 +23,6 @@ from harness2_agy.surface import get_surface
 from harness2_agy.tree import read_tree, validate, write_tree
 
 _RUN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_STATE_THREAD_LOCK = threading.Lock()
 
 
 def _validate_run_id(run_id: str) -> str:
@@ -39,39 +33,9 @@ def _validate_run_id(run_id: str) -> str:
     return run_id
 
 
-@contextmanager
-def _locked_state(run_dir: Path, timeout: float = 10.0) -> Iterator[None]:
-    """Cross-platform lock around state.json read-modify-write."""
+def _state_lock(run_dir: Path) -> Any:
     run_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = run_dir / ".state.lock"
-    with _STATE_THREAD_LOCK:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.close(fd)
-                break
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Timed out waiting for session lock: {lock_path}") from None
-                time.sleep(0.01)
-        try:
-            yield
-        finally:
-            lock_path.unlink(missing_ok=True)
-
-
-def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".state_", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, sort_keys=True)
-        os.replace(tmp_name, path)
-    except Exception:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-        raise
+    return file_lock(run_dir / ".state.lock")
 
 
 def _load_state(run_dir: Path | str) -> tuple[Path, dict[str, Any]]:
@@ -234,15 +198,15 @@ def init_session(
         "experience": None,
         "ledger": ledger.to_dict(),
     }
-    with _locked_state(run_dir):
-        _atomic_write_json(run_dir / "state.json", state)
+    with _state_lock(run_dir):
+        atomic_write_json(run_dir / "state.json", state)
     return session_status(run_dir)
 
 
 def next_step(run_dir: Path | str) -> dict[str, Any]:
     """Return the next pending step and materialize its sanitized ContextTree."""
     rdir = Path(run_dir)
-    with _locked_state(rdir):
+    with _state_lock(rdir):
         _, state = _load_state(rdir)
         steps: list[dict[str, Any]] = state["steps"]
         pending = [s for s in steps if s["status"] == "pending"]
@@ -269,7 +233,7 @@ def next_step(run_dir: Path | str) -> dict[str, Any]:
                 _tagged, id_map = assign_ids(cand_trees, seed=state["run_id"])
                 blind_map = {tag: cand_ids[idx] for tag, idx in id_map.items()}
                 state["blind_map"] = blind_map
-                _atomic_write_json(rdir / "state.json", state)
+                atomic_write_json(rdir / "state.json", state)
 
         ctx_dir = _materialize_step_context(rdir, state, step)
 
@@ -305,7 +269,7 @@ def submit_step(
         assert_no_grader_verdicts(output)
 
     rdir = Path(run_dir)
-    with _locked_state(rdir):
+    with _state_lock(rdir):
         _, state = _load_state(rdir)
         steps: list[dict[str, Any]] = state["steps"]
         target_step: dict[str, Any] | None = None
@@ -410,7 +374,7 @@ def submit_step(
         target_step["status"] = "done"
         target_step["output"] = output[:500]
         state["ledger"] = ledger.to_dict()
-        _atomic_write_json(rdir / "state.json", state)
+        atomic_write_json(rdir / "state.json", state)
         status = _status_from_state(state)
 
     return {"ok": True, "step_id": sid, "status": status}

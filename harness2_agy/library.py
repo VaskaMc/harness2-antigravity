@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import shutil
-import threading
 from collections import Counter
 from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 
+from ._io import atomic_write_json, atomic_write_text, file_lock
 from .context import assert_no_grader_verdicts, assert_tree_has_no_grader_verdicts
 from .surface import ANTIGRAVITY_SURFACE, SurfaceSpec
 from .tree import Tree, normalize_rel, read_tree, write_tree
@@ -77,10 +76,7 @@ def _tokenize(text: str) -> list[str]:
 
 
 def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(content, encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_text(path, content)
 
 
 def _format_experience_md(meta: dict[str, object]) -> str:
@@ -115,13 +111,10 @@ class Library:
         self.root.mkdir(parents=True, exist_ok=True)
         self.index_path = self.root / "index.json"
         self.lock_path = self.root / ".library.lock"
-        self._lock = threading.Lock()
 
     @contextmanager
     def _locked(self):
-        with self._lock:
-            self.root.mkdir(parents=True, exist_ok=True)
-            self.lock_path.touch(exist_ok=True)
+        with file_lock(self.lock_path):
             yield
 
     def _load_index(self) -> list[dict[str, object]]:
@@ -131,7 +124,7 @@ class Library:
         return data if isinstance(data, list) else []
 
     def _save_index(self, items: list[dict[str, object]]) -> None:
-        _atomic_write(self.index_path, json.dumps(items, indent=2, sort_keys=True))
+        atomic_write_json(self.index_path, items)
         self._write_domain_indexes(items)
 
     def _write_domain_indexes(self, items: list[dict[str, object]]) -> None:

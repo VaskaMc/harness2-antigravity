@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 from . import (
+    _io,
     context,
     ledger,
     library,
+    migrate,
     prompts,
     proposers,
     recursion,
     report,
+    scaffold,
     selection,
     spec,
     surface,
     tree,
     workspace_adapter,
 )
+from ._io import atomic_write_json, atomic_write_text, file_lock
 from .context import (
     GRADER_VERDICT_MARKERS,
     ContextTree,
@@ -27,6 +31,7 @@ from .context import (
 )
 from .ledger import BudgetError, Entry, Ledger, expected_rollouts, expected_sessions
 from .library import Library, domain_dir, has_experience, slug
+from .migrate import convert_directory, convert_tree
 from .prompts import (
     ANSWER_FREE,
     EVIDENCE_BOUNDARY,
@@ -47,6 +52,7 @@ from .proposers import (
 )
 from .recursion import ModeResult, Stage, run_mode, run_parallel, run_sequential
 from .report import export_sarif, render_html_report, render_markdown_report
+from .scaffold import scaffold_plugin
 from .selection import (
     Selection,
     assign_ids,
@@ -91,7 +97,7 @@ from .tree import (
 )
 from .workspace_adapter import WorkspaceCommandAdapter, apply_harness
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 __all__ = [
     "ANSWER_FREE",
@@ -125,6 +131,7 @@ __all__ = [
     "Tree",
     "WorkspaceCommandAdapter",
     "__version__",
+    "_io",
     "aggregate",
     "always_on_bytes",
     "always_on_text",
@@ -133,12 +140,16 @@ __all__ = [
     "assert_no_leaks",
     "assert_tree_has_no_grader_verdicts",
     "assign_ids",
+    "atomic_write_json",
+    "atomic_write_text",
     "autotrigger",
     "build",
     "check_hooks",
     "check_manifest",
     "compose_round",
     "context",
+    "convert_directory",
+    "convert_tree",
     "diff_summary",
     "diversity",
     "domain_dir",
@@ -146,11 +157,13 @@ __all__ = [
     "expected_sessions",
     "experience",
     "export_sarif",
+    "file_lock",
     "get_surface",
     "has_experience",
     "is_allowed",
     "ledger",
     "library",
+    "migrate",
     "mission",
     "normalize_rel",
     "parse_choice",
@@ -168,6 +181,8 @@ __all__ = [
     "run_mode",
     "run_parallel",
     "run_sequential",
+    "scaffold",
+    "scaffold_plugin",
     "scrub_env",
     "select",
     "select_final",

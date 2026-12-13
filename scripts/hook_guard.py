@@ -1,4 +1,4 @@
-"""Antigravity lifecycle hook guard for the Harness² plugin (v2.0.0).
+"""Antigravity lifecycle hook guard for the Harness² plugin (v2.2.0).
 
 Handles SessionStart, PreInvocation, and PostToolUse events via UTF-8 camelCase
 protojson on stdin/stdout. Always fails open, emits valid JSON on stdout, never

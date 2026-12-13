@@ -8,7 +8,7 @@
   <a href="https://arxiv.org/abs/2610.14224"><img src="https://img.shields.io/badge/arXiv-2610.14224-b31b1b.svg?style=flat-square" alt="arXiv:2610.14224" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/Dependencies-Zero_(stdlib_only)-success?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Release-v2.1.0-informational?style=flat-square" alt="Release v2.1.0" />
+  <img src="https://img.shields.io/badge/Release-v2.2.0-informational?style=flat-square" alt="Release v2.2.0" />
 </p>
 
 # Harness² for Google Antigravity
@@ -61,7 +61,7 @@ Every Harness² primitive maps directly onto native Antigravity primitives:
 | 4 | `skills/harness2-library/SKILL.md` | `/harness2-library` memory | Queries and reuses BM25-ranked `EXPERIENCE.md` entries |
 | 5 | `skills/harness2-benchmark/SKILL.md` | `/harness2-benchmark` runner | Executes the 6-domain subprocess-sandboxed smoke & verification suite (`report.json`, `report.md`, `report.html`) |
 | 6 | `agents/*.md` | Specialized subagents | `harness2-inv-editor`, `harness2-dom-editor`, `harness2-composer`, `harness2-selector` |
-| 7 | `mcp_config.json` & `scripts/*.py` | MCP server & runtime guards | `harness2-engine` stdio MCP server (11 tools + 4 resources) + `hook_guard.py` protojson hook |
+| 7 | `mcp_config.json` & `scripts/*.py` | MCP server & runtime guards | `harness2-engine` stdio MCP server (12 tools + 4 resources) + `hook_guard.py` protojson hook |
 | 8 | `hooks.json` & `plugin.json` | Lifecycle & plugin manifest | Canonical `"harness2-guard"` (`SessionStart`, `PreInvocation`, `PostToolUse`) + strict 10-key `plugin.json` |
 
 ---
@@ -94,13 +94,17 @@ harness2-agy demo --output demo_out --k 2
 # Full 6-domain factorized verification suite (parallel & sequential modes + HTML dashboard)
 harness2-agy bench --output bench_out --k 2 --modes parallel sequential
 
-# Live workspace optimization using WorkspaceCommandAdapter + Gemini/OpenAI StdlibHttpProposer
+# Live workspace optimization using WorkspaceCommandAdapter + Gemini/OpenAI/Anthropic StdlibHttpProposer
 harness2-agy run --workspace . --test-cmd "pytest -q" --provider gemini --model gemini-2.5-pro --k 2 --dry-run
+
+# Scaffold a new valid plugin or convert between Antigravity, OpenCode, and Codex
+harness2-agy init my-harness --name my-harness --surface antigravity
+harness2-agy convert my-harness --from antigravity --to codex --output my-harness-codex
 ```
 
 ---
 
-## Smoke & Verification Suite Results (v2.1.0)
+## Smoke & Verification Suite Results (v2.2.0)
 
 `harness2-agy bench` evaluates **6 zero-credential, subprocess-sandboxed, factorized domains** (meaning each task splits into independent **Invariant** and **Domain** defects so neither axis alone passes—only **Compose** reaches `100%`) with 2 tasks each:
 
@@ -124,23 +128,25 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for domain details and how to autho
 
 | Command | Description |
 | --- | --- |
+| `harness2-agy init <dir> [--name <name>] [--surface antigravity\|opencode\|codex] [--force]` | Scaffold a minimal, immediately valid starter harness |
+| `harness2-agy convert <src> --from <surf> --to <surf> --output <dst> [--name <name>] [--json]` | Convert a harness across `antigravity`, `opencode`, and `codex` surfaces |
 | `harness2-agy validate <path> [--surface antigravity\|opencode\|codex] [--json] [--sarif]` | Validate a plugin or harness tree (JSON or SARIF 2.1.0 output) |
 | `harness2-agy autotrigger <path> [--surface antigravity\|opencode\|codex] [--dry-run]` | Check or append verbatim skill trigger lines within the surface byte cap |
-| `harness2-agy run --workspace <dir> --test-cmd <cmd> [--provider custom\|gemini\|openai] ...` | Optimize a live workspace harness using `WorkspaceCommandAdapter` + `StdlibHttpProposer` |
+| `harness2-agy run --workspace <dir> --test-cmd <cmd> [--provider custom\|gemini\|openai\|anthropic] ...` | Optimize a live workspace harness using `WorkspaceCommandAdapter` + `StdlibHttpProposer` |
 | `harness2-agy demo --output <dir> [--k 2]` | Run a deterministic zero-credential Harness² demo |
 | `harness2-agy bench --output <dir> [--k 2] [--modes parallel sequential]` | Run the 6-domain sandboxed smoke & verification suite (`report.json`, `report.md`, `report.html`) |
 | `harness2-agy report --input <report.json> --html <out.html>` | Render a self-contained HTML dashboard from a benchmark `report.json` |
 | `harness2-agy library {list,query,show,feedback} --root <dir> ...` | Inspect, BM25-query (`"..."` or `--task`), display, or record verification feedback on Library entries |
 | `harness2-agy session {init,next,submit,status} ...` | Drive the disk-backed atomic turn-driven Harness² session state machine |
-| `harness2-agy mcp` | Start the pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server (`harness2-engine`, 11 tools + 4 resources) |
+| `harness2-agy mcp` | Start the pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server (`harness2-engine`, 12 tools + 4 resources) |
 | `harness2-agy doctor [--plugin-dir .]` | Verify Antigravity plugin layout, `plugin.json`, `logo`, `hooks.json`, `hook_guard.py`, and `mcp_config.json` |
 
 ---
 
 ## Documentation
 
-- [Architecture Deep Dive](docs/ARCHITECTURE.md) — `SurfaceSpec`, `(tree, surface)` validation, `R=4k`/`P=3k` budget identity, `WorkspaceCommandAdapter`, `StdlibHttpProposer`, and `report.py`
-- [Antigravity Plugin Guide](docs/ANTIGRAVITY_GUIDE.md) — Installation in `~/.gemini/config/plugins/harness2`, 11 MCP tools + 4 resources, `session` & `run` CLI, and canonical `hooks.json` protojson
+- [Architecture Deep Dive](docs/ARCHITECTURE.md) — `SurfaceSpec`, `(tree, surface)` validation, `_io` stale-lock safety, `migrate.py`/`scaffold.py`, `StdlibHttpProposer`, and `report.py`
+- [Antigravity Plugin Guide](docs/ANTIGRAVITY_GUIDE.md) — Installation in `~/.gemini/config/plugins/harness2`, 12 MCP tools + 4 resources, `init`/`convert`/`session`/`run` CLI, and canonical `hooks.json` protojson
 - [Smoke & Verification Suite + Custom Adapters](docs/BENCHMARKS.md) — 6 factorized domains, subprocess sandbox, HTML/SARIF reporting, and writing custom `TaskAdapter` suites
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 

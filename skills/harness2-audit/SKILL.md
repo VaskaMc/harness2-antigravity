@@ -7,9 +7,9 @@ description: >-
   "check triggers", or "/harness2-audit".
 ---
 
-# Harness² Audit — Surface & Trigger Hygiene (v2.1.0)
+# Harness² Audit — Surface & Trigger Hygiene (v2.2.0)
 
-Use `harness2-agy` (or the `harness2_validate` / `harness2_autotrigger` MCP tools) to deterministically audit an Antigravity plugin bundle or `.agents/` workspace (or cross-check `opencode` and `codex` surfaces).
+Use `harness2-agy` (or the `harness2_validate` / `harness2_autotrigger` / `harness2_convert` MCP tools) to deterministically audit an Antigravity plugin bundle or `.agents/` workspace (or cross-check & convert `opencode` and `codex` surfaces).
 
 ## Audit Workflow
 
@@ -34,4 +34,10 @@ harness2-agy autotrigger <path> --surface antigravity --dry-run
 ### 3. Run Doctor on Local Plugin
 ```powershell
 harness2-agy doctor --plugin-dir <path>
+```
+
+### 4. Scaffold or Convert Cross-Surface Harnesses
+```powershell
+harness2-agy init <dir> --name <plugin_name> --surface antigravity
+harness2-agy convert <src_dir> --from codex --to antigravity --output <dst_dir> --name <plugin_name>
 ```

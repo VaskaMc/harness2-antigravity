@@ -1,10 +1,11 @@
-"""Pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server for Harness² Engine (v2.1.0).
+"""Pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server for Harness² Engine (v2.2.0).
 
-Exposes 11 tools:
+Exposes 12 tools:
 - harness2_validate
 - harness2_autotrigger
 - harness2_diff
 - harness2_diversity
+- harness2_convert
 - harness2_library_query
 - harness2_library_add
 - harness2_library_feedback
@@ -24,10 +25,12 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from harness2_agy.library import Library
+from harness2_agy.migrate import convert_directory
 from harness2_agy.session import init_session, next_step, session_status, submit_step
 from harness2_agy.surface import SURFACES, get_surface
 from harness2_agy.tree import (
@@ -43,6 +46,11 @@ _SURFACE_SCHEMA: dict[str, Any] = {
     "type": "string",
     "enum": sorted(SURFACES.keys()),
     "default": "antigravity",
+}
+
+_SURFACE_ENUM_REQUIRED: dict[str, Any] = {
+    "type": "string",
+    "enum": sorted(SURFACES.keys()),
 }
 
 TOOLS: list[dict[str, Any]] = [
@@ -94,6 +102,21 @@ TOOLS: list[dict[str, Any]] = [
                 "surface": _SURFACE_SCHEMA,
             },
             "required": ["paths"],
+        },
+    },
+    {
+        "name": "harness2_convert",
+        "description": "Convert a harness directory between Antigravity, OpenCode, and Codex surfaces.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "src_path": {"type": "string", "description": "Source harness directory."},
+                "dst_path": {"type": "string", "description": "Destination harness directory."},
+                "from_surface": _SURFACE_ENUM_REQUIRED,
+                "to_surface": _SURFACE_ENUM_REQUIRED,
+                "plugin_name": {"type": "string", "description": "Optional target plugin name."},
+            },
+            "required": ["src_path", "dst_path", "from_surface", "to_surface"],
         },
     },
     {
@@ -236,7 +259,7 @@ def _surface_json(name: str) -> str:
 
 def _protocol_overview() -> str:
     return (
-        "# Harness² Protocol Overview (v2.1.0)\n\n"
+        "# Harness² Protocol Overview (v2.2.0)\n\n"
         "- **Budget Identity**: `R = 4k` rollouts (`k` base + `k` INV + `k` DOM + `k` Compose) "
         "and `P = 3k` proposer sessions (`k` INV + `k` DOM + `k` Compose).\n"
         "- **Answer-Free Optimization**: Never leak held-out grader verdicts into ContextTree or Library.\n"
@@ -256,115 +279,145 @@ def _read_resource(uri: str) -> dict[str, Any]:
     raise KeyError(f"Unknown resource URI: {uri}")
 
 
+def _tool_validate(args: dict[str, Any]) -> Any:
+    target = Path(str(args["path"]))
+    if not target.exists():
+        raise FileNotFoundError(f"Path does not exist: {target}")
+    surf = get_surface(str(args.get("surface", "antigravity")))
+    return validate(read_tree(target, surf), surf)
+
+
+def _tool_autotrigger(args: dict[str, Any]) -> Any:
+    surf = get_surface(str(args.get("surface", "antigravity")))
+    root = Path(str(args["path"]))
+    if not root.exists():
+        raise FileNotFoundError(f"Path does not exist: {root}")
+    before = read_tree(root, surf)
+    after = autotrigger(before, surf)
+    dry_run = bool(args.get("dry_run", True))
+    changed = before != after
+    if changed and not dry_run:
+        write_tree(after, root, surf)
+    return {"changed": changed, "dry_run": dry_run, "diff": diff_summary(before, after)}
+
+
+def _tool_diff(args: dict[str, Any]) -> Any:
+    surf = get_surface(str(args.get("surface", "antigravity")))
+    base = read_tree(Path(str(args["base_path"])), surf)
+    cand = read_tree(Path(str(args["candidate_path"])), surf)
+    return {"diff": diff_summary(base, cand)}
+
+
+def _tool_diversity(args: dict[str, Any]) -> Any:
+    surf = get_surface(str(args.get("surface", "antigravity")))
+    trees = [read_tree(Path(str(p)), surf) for p in args.get("paths", [])]
+    return diversity(trees, surf)
+
+
+def _tool_convert(args: dict[str, Any]) -> Any:
+    return convert_directory(
+        Path(str(args["src_path"])),
+        Path(str(args["dst_path"])),
+        from_surface=str(args["from_surface"]),
+        to_surface=str(args["to_surface"]),
+        plugin_name=str(args["plugin_name"]) if args.get("plugin_name") else None,
+    )
+
+
+def _tool_library_query(args: dict[str, Any]) -> Any:
+    lib = Library(Path(str(args["root"])))
+    top_k = int(args.get("top_k", 5))
+    if top_k < 1:
+        raise ValueError("top_k must be >= 1")
+    hits = lib.query(
+        str(args["query"]),
+        domain=str(args["domain"]) if args.get("domain") else None,
+        top_k=top_k,
+    )
+    return {"count": len(hits), "hits": hits}
+
+
+def _tool_library_add(args: dict[str, Any]) -> Any:
+    lib = Library(Path(str(args["root"])))
+    surf = get_surface(str(args.get("surface", "antigravity")))
+    tree_path = args.get("tree_path")
+    tree = read_tree(Path(str(tree_path)), surf) if tree_path else {}
+    cue = str(args["cue"])
+    lesson = str(args["lesson"])
+    evidence = str(args.get("evidence", ""))
+    entry_name = str(args.get("name") or cue)
+    entry = lib.add(
+        str(args["domain"]),
+        entry_name,
+        tree,
+        surface=surf,
+        experience={"cue": cue, "lesson": lesson, "evidence": evidence},
+        confidence=str(args.get("confidence", "medium")),
+    )
+    return {"added": entry}
+
+
+def _tool_library_feedback(args: dict[str, Any]) -> Any:
+    lib = Library(Path(str(args["root"])))
+    updated = lib.record_feedback(str(args["entry_id"]), verified=bool(args["verified"]))
+    return {"updated": updated}
+
+
+def _tool_session_init(args: dict[str, Any]) -> Any:
+    return init_session(
+        Path(str(args["workspace"])),
+        run_id=str(args["run_id"]) if args.get("run_id") else None,
+        domain=str(args.get("domain", "general")),
+        mission=str(args.get("mission", "")),
+        k=int(args.get("k", 2)),
+        mode=str(args.get("mode", "parallel")),
+        surface=str(args.get("surface", "antigravity")),
+        library_root=Path(str(args["library_root"])) if args.get("library_root") else None,
+    )
+
+
+def _tool_session_next(args: dict[str, Any]) -> Any:
+    return next_step(Path(str(args["run_dir"])))
+
+
+def _tool_session_submit(args: dict[str, Any]) -> Any:
+    return submit_step(
+        Path(str(args["run_dir"])),
+        step_id=str(args["step_id"]) if args.get("step_id") else None,
+        tree_dir=Path(str(args["tree_dir"])) if args.get("tree_dir") else None,
+        output=str(args.get("output", "")),
+        choice=str(args.get("choice", "")),
+        experience=args.get("experience") if isinstance(args.get("experience"), dict) else None,
+        tokens=int(args.get("tokens", 0)),
+        cost_usd=float(args.get("cost_usd", 0.0)),
+    )
+
+
+def _tool_session_status(args: dict[str, Any]) -> Any:
+    return session_status(Path(str(args["run_dir"])))
+
+
+_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "harness2_validate": _tool_validate,
+    "harness2_autotrigger": _tool_autotrigger,
+    "harness2_diff": _tool_diff,
+    "harness2_diversity": _tool_diversity,
+    "harness2_convert": _tool_convert,
+    "harness2_library_query": _tool_library_query,
+    "harness2_library_add": _tool_library_add,
+    "harness2_library_feedback": _tool_library_feedback,
+    "harness2_session_init": _tool_session_init,
+    "harness2_session_next": _tool_session_next,
+    "harness2_session_submit": _tool_session_submit,
+    "harness2_session_status": _tool_session_status,
+}
+
+
 def _call_tool(name: str, args: dict[str, Any]) -> Any:
-    if name == "harness2_validate":
-        target = Path(str(args["path"]))
-        if not target.exists():
-            raise FileNotFoundError(f"Path does not exist: {target}")
-        surf = get_surface(str(args.get("surface", "antigravity")))
-        tree = read_tree(target, surf)
-        return validate(tree, surf)
-
-    if name == "harness2_autotrigger":
-        surf = get_surface(str(args.get("surface", "antigravity")))
-        root = Path(str(args["path"]))
-        if not root.exists():
-            raise FileNotFoundError(f"Path does not exist: {root}")
-        before = read_tree(root, surf)
-        after = autotrigger(before, surf)
-        dry_run = bool(args.get("dry_run", True))
-        changed = before != after
-        if changed and not dry_run:
-            write_tree(after, root, surf)
-        return {
-            "changed": changed,
-            "dry_run": dry_run,
-            "diff": diff_summary(before, after),
-        }
-
-    if name == "harness2_diff":
-        surf = get_surface(str(args.get("surface", "antigravity")))
-        base = read_tree(Path(str(args["base_path"])), surf)
-        cand = read_tree(Path(str(args["candidate_path"])), surf)
-        return {"diff": diff_summary(base, cand)}
-
-    if name == "harness2_diversity":
-        surf = get_surface(str(args.get("surface", "antigravity")))
-        paths = [Path(str(p)) for p in args.get("paths", [])]
-        trees = [read_tree(p, surf) for p in paths]
-        return diversity(trees, surf)
-
-    if name == "harness2_library_query":
-        lib = Library(Path(str(args["root"])))
-        top_k = int(args.get("top_k", 5))
-        if top_k < 1:
-            raise ValueError("top_k must be >= 1")
-        hits = lib.query(
-            str(args["query"]),
-            domain=str(args["domain"]) if args.get("domain") else None,
-            top_k=top_k,
-        )
-        return {"count": len(hits), "hits": hits}
-
-    if name == "harness2_library_add":
-        lib = Library(Path(str(args["root"])))
-        surf_name = str(args.get("surface", "antigravity"))
-        surf = get_surface(surf_name)
-        tree_path = args.get("tree_path")
-        tree = read_tree(Path(str(tree_path)), surf) if tree_path else {}
-        cue = str(args["cue"])
-        lesson = str(args["lesson"])
-        evidence = str(args.get("evidence", ""))
-        entry_name = str(args.get("name") or cue)
-        entry = lib.add(
-            str(args["domain"]),
-            entry_name,
-            tree,
-            surface=surf,
-            experience={"cue": cue, "lesson": lesson, "evidence": evidence},
-            confidence=str(args.get("confidence", "medium")),
-        )
-        return {"added": entry}
-
-    if name == "harness2_library_feedback":
-        lib = Library(Path(str(args["root"])))
-        updated = lib.record_feedback(
-            str(args["entry_id"]),
-            verified=bool(args["verified"]),
-        )
-        return {"updated": updated}
-
-    if name == "harness2_session_init":
-        return init_session(
-            Path(str(args["workspace"])),
-            run_id=str(args["run_id"]) if args.get("run_id") else None,
-            domain=str(args.get("domain", "general")),
-            mission=str(args.get("mission", "")),
-            k=int(args.get("k", 2)),
-            mode=str(args.get("mode", "parallel")),
-            surface=str(args.get("surface", "antigravity")),
-            library_root=Path(str(args["library_root"])) if args.get("library_root") else None,
-        )
-
-    if name == "harness2_session_next":
-        return next_step(Path(str(args["run_dir"])))
-
-    if name == "harness2_session_submit":
-        return submit_step(
-            Path(str(args["run_dir"])),
-            step_id=str(args["step_id"]) if args.get("step_id") else None,
-            tree_dir=Path(str(args["tree_dir"])) if args.get("tree_dir") else None,
-            output=str(args.get("output", "")),
-            choice=str(args.get("choice", "")),
-            experience=args.get("experience") if isinstance(args.get("experience"), dict) else None,
-            tokens=int(args.get("tokens", 0)),
-            cost_usd=float(args.get("cost_usd", 0.0)),
-        )
-
-    if name == "harness2_session_status":
-        return session_status(Path(str(args["run_dir"])))
-
-    raise KeyError(f"Unknown tool: {name}")
+    handler = _TOOL_HANDLERS.get(name)
+    if handler is None:
+        raise KeyError(f"Unknown tool: {name}")
+    return handler(args)
 
 
 def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
@@ -388,7 +441,7 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
             "result": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "harness2-engine", "version": "2.1.0"},
+                "serverInfo": {"name": "harness2-engine", "version": "2.2.0"},
             },
         }
 

@@ -18,8 +18,8 @@ from harness2_agy.spec import ProposerReply
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_mcp_server_subprocess_jsonrpc_all_11_tools_and_4_resources(tmp_path: Path) -> None:
-    assert len(TOOLS) == 11
+def test_mcp_server_subprocess_jsonrpc_all_12_tools_and_4_resources(tmp_path: Path) -> None:
+    assert len(TOOLS) == 12
     assert len(RESOURCES) == 4
 
     ws_a = tmp_path / "ws_a"
@@ -172,9 +172,9 @@ def test_mcp_server_subprocess_jsonrpc_all_11_tools_and_4_resources(tmp_path: Pa
     by_id = {r["id"]: r for r in responses}
 
     assert by_id[1]["result"]["serverInfo"]["name"] == "harness2-engine"
-    assert by_id[1]["result"]["serverInfo"]["version"] == "2.1.0"
+    assert by_id[1]["result"]["serverInfo"]["version"] == "2.2.0"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 11
+    assert len(by_id[3]["result"]["tools"]) == 12
     assert len(by_id[4]["result"]["resources"]) == 4
     assert "antigravity" in by_id[5]["result"]["contents"][0]["text"]
     for req_id in range(6, 17):

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -608,17 +610,22 @@ class IntervalMergerAdapter(_BaseSandboxedAdapter):
         )
 
 
+_TO_FLOAT_HELPER = textwrap.dedent(
+    """
+    def _to_float(val):
+        if val is None or val == '':
+            return 0.0
+        return float(val)
+    """
+).lstrip("\n")
+
+
 def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str]:
     """Return (script_path, code) for a given *domain* and *axis* ('inv', 'dom', 'compose')."""
     if domain == "accounting":
         if task2:
-            code = textwrap.dedent(
+            body = textwrap.dedent(
                 """
-                def _to_float(val):
-                    if val is None or val == '':
-                        return 0.0
-                    return float(val)
-
                 def reconcile(payload):
                     entries = payload.get('entries', [])
                     total = 0.0
@@ -631,15 +638,10 @@ def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str
                     return {'balance': round(total, 2), 'items': len(entries)}
                 """
             ).lstrip("\n")
-            return ("scripts/reconcile_batch.py", code)
+            return ("scripts/reconcile_batch.py", f"{_TO_FLOAT_HELPER}\n{body}")
         if axis == "inv":
-            code = textwrap.dedent(
+            body = textwrap.dedent(
                 """
-                def _to_float(val):
-                    if val is None or val == '':
-                        return 0.0
-                    return float(val)
-
                 def summarize(payload):
                     txns = payload.get('transactions', [])
                     # INV: safe coercion, still omits negative credits
@@ -648,6 +650,7 @@ def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str
                     return {'net': net, 'count': len(positive)}
                 """
             ).lstrip("\n")
+            code = f"{_TO_FLOAT_HELPER}\n{body}"
         elif axis == "dom":
             code = textwrap.dedent(
                 """
@@ -659,19 +662,15 @@ def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str
                 """
             ).lstrip("\n")
         else:
-            code = textwrap.dedent(
+            body = textwrap.dedent(
                 """
-                def _to_float(val):
-                    if val is None or val == '':
-                        return 0.0
-                    return float(val)
-
                 def summarize(payload):
                     txns = payload.get('transactions', [])
                     net = round(sum(_to_float(t.get('amount')) for t in txns), 2)
                     return {'net': net, 'count': len(txns)}
                 """
             ).lstrip("\n")
+            code = f"{_TO_FLOAT_HELPER}\n{body}"
         return ("scripts/summarize.py", code)
 
     if domain == "devops_forensics":
@@ -1223,6 +1222,96 @@ def _eval_task(adapter: Any, task: BenchmarkTask, tree: Tree) -> float:
     return 1.0 if adapter.grade(task, rv) else 0.0
 
 
+def _run_domain_phase1(
+    item: tuple[BenchSpec, Any, Tree, Tree],
+    k: int,
+    modes: tuple[str, ...],
+) -> dict[str, Any]:
+    spec, adapter, seed_tree, task2_seed = item
+    proposer = DeterministicProposer()
+    task1 = spec.tasks[0]
+    task2 = spec.tasks[1]
+    assert isinstance(task1, BenchmarkTask)
+    assert isinstance(task2, BenchmarkTask)
+
+    base_rate = _eval_task(adapter, task1, seed_tree)
+    task1_spec = BenchSpec(
+        name=spec.name,
+        domain=spec.domain,
+        prompts=spec.prompts,
+        tasks=(task1,),
+        surface=spec.surface,
+    )
+
+    mode_stats: dict[str, dict[str, Any]] = {}
+    candidate_trees: list[Tree] = []
+    candidate_runs: list[list[RunView]] = []
+    inv_rates: list[float] = []
+    dom_rates: list[float] = []
+
+    for mode in modes:
+        res: ModeResult = run_mode(
+            mode,
+            task1_spec,
+            seed_tree,
+            proposer,
+            adapter,
+            k=k,
+            max_workers=4 if mode == "parallel" else 1,
+        )
+        validate(res.tree, spec.surface)
+        for st in res.stages:
+            if st.axis == "inv":
+                inv_rates.append(_eval_task(adapter, task1, st.tree))
+            elif st.axis == "dom":
+                dom_rates.append(_eval_task(adapter, task1, st.tree))
+
+        all_branch_trees = [st.tree for st in res.stages if st.axis in ("inv", "dom")]
+        div = diversity(all_branch_trees or [res.tree], spec.surface)
+        rate = _eval_task(adapter, task1, res.tree)
+        candidate_trees.append(res.tree)
+        candidate_runs.append(res.final_runs[0] if res.final_runs else [])
+        mode_stats[mode] = {
+            "pass_rate": round(rate, 4),
+            "R": res.ledger.R,
+            "P": res.ledger.P,
+            "aux_sessions": res.ledger.aux_sessions,
+            "expected_R": 4 * k,
+            "expected_P": 3 * k,
+            "usd": round(res.ledger.usd, 6),
+            "diversity": div,
+        }
+
+    base_runs = [adapter.run(task1, seed_tree, seed=0)]
+    sel = select_final(
+        task1_spec,
+        candidate_trees,
+        proposer,
+        candidate_runs=candidate_runs,
+        base_tree=seed_tree,
+        base_runs=base_runs,
+        seed=f"{spec.domain}-k{k}",
+    )
+    selected_rate = _eval_task(adapter, task1, sel.tree)
+    exp = reflect_experience(task1_spec, seed_tree, sel.tree, proposer)
+    verbatim_task2_rate = _eval_task(adapter, task2, sel.tree)
+
+    return {
+        "spec": spec,
+        "adapter": adapter,
+        "task2": task2,
+        "task2_seed": task2_seed,
+        "base_rate": base_rate,
+        "mode_stats": mode_stats,
+        "sel": sel,
+        "selected_rate": selected_rate,
+        "exp": exp,
+        "verbatim_task2_rate": verbatim_task2_rate,
+        "inv_rate": round(sum(inv_rates) / len(inv_rates), 4) if inv_rates else 0.0,
+        "dom_rate": round(sum(dom_rates) / len(dom_rates), 4) if dom_rates else 0.0,
+    }
+
+
 def run_benchmark_suite(
     output_dir: Path | str,
     *,
@@ -1235,82 +1324,28 @@ def run_benchmark_suite(
     lib = Library(out / "library")
     proposer = DeterministicProposer()
 
+    specs = _domain_specs()
+    max_dom_workers = min(6, os.cpu_count() or 4)
+    with ThreadPoolExecutor(max_workers=max_dom_workers) as pool:
+        phase1_results = list(pool.map(lambda it: _run_domain_phase1(it, k, modes), specs))
+
     domain_reports: list[dict[str, Any]] = []
     keep_base_hits = 0
     keep_base_total = 0
 
-    for spec, adapter, seed_tree, task2_seed in _domain_specs():
-        task1 = spec.tasks[0]
-        task2 = spec.tasks[1]
-        assert isinstance(task1, BenchmarkTask)
-        assert isinstance(task2, BenchmarkTask)
+    for item in phase1_results:
+        spec = item["spec"]
+        adapter = item["adapter"]
+        task2 = item["task2"]
+        task2_seed = item["task2_seed"]
+        sel = item["sel"]
+        exp = item["exp"]
 
-        base_rate = _eval_task(adapter, task1, seed_tree)
-        task1_spec = BenchSpec(
-            name=spec.name,
-            domain=spec.domain,
-            prompts=spec.prompts,
-            tasks=(task1,),
-            surface=spec.surface,
-        )
-
-        mode_stats: dict[str, dict[str, Any]] = {}
-        candidate_trees: list[Tree] = []
-        candidate_runs: list[list[RunView]] = []
-        inv_rates: list[float] = []
-        dom_rates: list[float] = []
-
-        for mode in modes:
-            res: ModeResult = run_mode(
-                mode,
-                task1_spec,
-                seed_tree,
-                proposer,
-                adapter,
-                k=k,
-                library=lib,
-                max_workers=4 if mode == "parallel" else 1,
-            )
-            validate(res.tree, spec.surface)
-            for st in res.stages:
-                if st.axis == "inv":
-                    inv_rates.append(_eval_task(adapter, task1, st.tree))
-                elif st.axis == "dom":
-                    dom_rates.append(_eval_task(adapter, task1, st.tree))
-
-            all_branch_trees = [st.tree for st in res.stages if st.axis in ("inv", "dom")]
-            div = diversity(all_branch_trees or [res.tree], spec.surface)
-            rate = _eval_task(adapter, task1, res.tree)
-            candidate_trees.append(res.tree)
-            candidate_runs.append(res.final_runs[0] if res.final_runs else [])
-            mode_stats[mode] = {
-                "pass_rate": round(rate, 4),
-                "R": res.ledger.R,
-                "P": res.ledger.P,
-                "aux_sessions": res.ledger.aux_sessions,
-                "expected_R": 4 * k,
-                "expected_P": 3 * k,
-                "usd": round(res.ledger.usd, 6),
-                "diversity": div,
-            }
-
-        base_runs = [adapter.run(task1, seed_tree, seed=0)]
-        sel = select_final(
-            task1_spec,
-            candidate_trees,
-            proposer,
-            candidate_runs=candidate_runs,
-            base_tree=seed_tree,
-            base_runs=base_runs,
-            seed=f"{spec.domain}-k{k}",
-        )
         if spec.domain == "regression_guard":
             keep_base_total += 1
             if sel.kept_base:
                 keep_base_hits += 1
-        selected_rate = _eval_task(adapter, task1, sel.tree)
 
-        exp = reflect_experience(task1_spec, seed_tree, sel.tree, proposer)
         lib.add(
             spec.domain,
             f"{spec.name}-task1",
@@ -1320,10 +1355,6 @@ def run_benchmark_suite(
             confidence=exp.get("confidence", "high"),
         )
 
-        # True Task-2 Prior-Guided Transfer:
-        # 1) Verbatim Task-1 copy must fail on Task 2's distinct script (except regression_guard).
-        verbatim_task2_rate = _eval_task(adapter, task2, sel.tree)
-        # 2) Query Library priors and adapt Task 2's fresh seed_tree.
         hits = lib.query(task2.prompt, top_k=3, min_confidence="low", domain=spec.domain)
         if spec.domain == "regression_guard":
             adapted_task2_rate = _eval_task(adapter, task2, task2_seed)
@@ -1337,23 +1368,20 @@ def run_benchmark_suite(
         else:
             adapted_task2_rate = _eval_task(adapter, task2, task2_seed)
 
-        inv_rate = round(sum(inv_rates) / len(inv_rates), 4) if inv_rates else 0.0
-        dom_rate = round(sum(dom_rates) / len(dom_rates), 4) if dom_rates else 0.0
-
         domain_reports.append(
             {
                 "domain": spec.domain,
                 "name": spec.name,
-                "base_pass_rate": round(base_rate, 4),
-                "inv_only_pass_rate": inv_rate,
-                "dom_only_pass_rate": dom_rate,
-                "selected_pass_rate": round(selected_rate, 4),
+                "base_pass_rate": round(item["base_rate"], 4),
+                "inv_only_pass_rate": item["inv_rate"],
+                "dom_only_pass_rate": item["dom_rate"],
+                "selected_pass_rate": round(item["selected_rate"], 4),
                 "kept_base": sel.kept_base,
-                "modes": mode_stats,
+                "modes": item["mode_stats"],
                 "selected_tag": sel.tag,
                 "library_transfer": {
                     "query_hits": len(hits),
-                    "verbatim_task1_on_task2": round(verbatim_task2_rate, 4),
+                    "verbatim_task1_on_task2": round(item["verbatim_task2_rate"], 4),
                     "task2_pass_rate": round(adapted_task2_rate, 4),
                     "experience_summary": exp.get("summary", ""),
                 },
@@ -1391,34 +1419,8 @@ def run_benchmark_suite(
     }
 
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
-
-    render_payload: dict[str, object] = {
-        "k": k,
-        "overall": {
-            "base_rate": avg_base,
-            "inv_only_rate": avg_inv,
-            "dom_only_rate": avg_dom,
-            "parallel_rate": avg_modes.get("parallel"),
-            "sequential_rate": avg_modes.get("sequential"),
-            "selected_rate": avg_sel,
-            "library_entries": len(lib.entries()),
-        },
-        "domains": {
-            d["domain"]: {
-                "base_rate": d["base_pass_rate"],
-                "inv_only_rate": d["inv_only_pass_rate"],
-                "dom_only_rate": d["dom_only_pass_rate"],
-                "parallel_rate": d["modes"].get("parallel", {}).get("pass_rate"),
-                "sequential_rate": d["modes"].get("sequential", {}).get("pass_rate"),
-                "selected_rate": d["selected_pass_rate"],
-                "kept_base": d["kept_base"],
-                "task2_transfer": {"rate": d["library_transfer"]["task2_pass_rate"]},
-            }
-            for d in domain_reports
-        },
-    }
-    (out / "report.md").write_text(render_markdown_report(render_payload), encoding="utf-8")
-    (out / "report.html").write_text(render_html_report(render_payload), encoding="utf-8")
+    (out / "report.md").write_text(render_markdown_report(report), encoding="utf-8")
+    (out / "report.html").write_text(render_html_report(report), encoding="utf-8")
     return report
 
 

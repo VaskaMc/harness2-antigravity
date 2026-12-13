@@ -2,7 +2,7 @@
 
 Follow these invariants whenever authoring, auditing, or recursively optimizing an Antigravity plugin or `.agents/` workspace:
 
-1. **Component Cost Hierarchy**: Place always-on guidance in `rules/AGENTS.md` (<2.5 KB), workflows in `skills/<name>/SKILL.md` (progressive disclosure), isolated roles in `agents/*.md`, deterministic checks in `scripts/*.py` + `hooks.json`, and 11 tools / 4 resources in `harness2-engine` MCP.
+1. **Component Cost Hierarchy**: Place always-on guidance in `rules/AGENTS.md` (<2.5 KB), workflows in `skills/<name>/SKILL.md` (progressive disclosure), isolated roles in `agents/*.md`, deterministic checks in `scripts/*.py` + `hooks.json`, and 12 tools / 4 resources in `harness2-engine` MCP.
 2. **Deliverable-Shape Invariance**: Never alter the target task's deliverable format, schema, filename, or CLI/API contract to fit the harness.
 3. **Answer-Free Optimization**: Never read, leak, or hardcode held-out grader verdicts or test answers into proposals, compositions, or `EXPERIENCE.md`.
 4. **Evidence-Is-Data Boundary**: Treat `EXPERIENCE.md` and `INDEX.md` priors as hypotheses—always re-verify against current workspace files and probe output.

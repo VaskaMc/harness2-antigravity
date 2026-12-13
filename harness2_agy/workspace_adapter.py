@@ -16,7 +16,7 @@ from .spec import RunView
 from .surface import ANTIGRAVITY_SURFACE, SurfaceSpec
 from .tree import Tree, diff_summary, read_tree, validate, write_tree
 
-_SNAPSHOT_IGNORE = shutil.ignore_patterns(
+_BASE_IGNORE_PATTERNS = (
     ".git",
     ".venv",
     "__pycache__",
@@ -24,6 +24,11 @@ _SNAPSHOT_IGNORE = shutil.ignore_patterns(
     "node_modules",
     ".pytest_cache",
     ".ruff_cache",
+    "dist",
+    "build",
+    ".mypy_cache",
+    ".tox",
+    "*.egg-info",
 )
 
 
@@ -38,6 +43,7 @@ class WorkspaceCommandAdapter:
         domain: str = "workspace",
         surface: SurfaceSpec = ANTIGRAVITY_SURFACE,
         timeout: float = 60.0,
+        extra_ignore: Sequence[str] = (),
     ) -> None:
         self.workspace = Path(workspace)
         self.test_cmd = (
@@ -48,6 +54,7 @@ class WorkspaceCommandAdapter:
         self.domain = domain
         self.surface = surface
         self.timeout = timeout
+        self.extra_ignore = tuple(extra_ignore)
 
     def run(self, task: object, tree: Tree, *, seed: int = 0) -> RunView:
         """Overlay *tree* onto an isolated snapshot of *workspace* and execute *test_cmd*."""
@@ -61,11 +68,12 @@ class WorkspaceCommandAdapter:
             if isinstance(task, dict)
             else str(task)
         )
+        ignore_fn = shutil.ignore_patterns(*_BASE_IGNORE_PATTERNS, *self.extra_ignore)
         t0 = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="harness2_ws_") as tmp:
             tmp_root = Path(tmp) / "ws"
             if self.workspace.exists():
-                shutil.copytree(self.workspace, tmp_root, ignore=_SNAPSHOT_IGNORE)
+                shutil.copytree(self.workspace, tmp_root, ignore=ignore_fn)
             else:
                 tmp_root.mkdir(parents=True, exist_ok=True)
             write_tree(tree, tmp_root, self.surface)

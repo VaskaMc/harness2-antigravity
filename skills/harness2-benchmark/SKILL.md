@@ -7,7 +7,7 @@ description: >-
   "run harness2 demo", or "/harness2-benchmark".
 ---
 
-# Harness² Benchmark — Demo & Verification Suite (v2.1.0)
+# Harness² Benchmark — Demo & Verification Suite (v2.2.0)
 
 Run deterministic, sandboxed (`python -I` + `scrub_env()`), zero-credential benchmarks across six factorized domains:
 1. `accounting`: INV fixes null/string coercion; DOM fixes negative credits & credit memos; only Compose = 100%.

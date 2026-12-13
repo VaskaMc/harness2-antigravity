@@ -1,4 +1,4 @@
-# Antigravity Plugin Guide (v2.1.0)
+# Antigravity Plugin Guide (v2.2.0)
 
 This guide covers installing `harness2` into Google Antigravity, using the 4 skills and `harness2-engine` MCP server, running the disk-backed `session` state machine, and understanding how root `hooks.json` integrates with Antigravity's camelCase protojson protocol.
 
@@ -38,7 +38,7 @@ Both commands should report **0 errors**.
 
 1. `name` (`"harness2"`)
 2. `displayName`
-3. `version` (`"2.1.0"`)
+3. `version` (`"2.2.0"`)
 4. `description`
 5. `logo` (`"assets/logo.svg"`)
 6. `author`
@@ -83,8 +83,21 @@ harness2-agy run --workspace . --test-cmd "pytest -q" --provider gemini --model 
 export OPENAI_API_KEY="..."
 harness2-agy run --workspace . --test-cmd "pytest -q" --provider openai --api-key-env OPENAI_API_KEY --model gpt-4.1 --k 2 --apply
 
+# Anthropic (reads ANTHROPIC_API_KEY via --api-key-env)
+export ANTHROPIC_API_KEY="..."
+harness2-agy run --workspace . --test-cmd "pytest -q" --provider anthropic --api-key-env ANTHROPIC_API_KEY --model claude-sonnet-4-20250514 --k 2 --dry-run
+
 # Custom OpenAI/JSON endpoint
 harness2-agy run --workspace . --test-cmd "pytest -q" --provider custom --endpoint http://127.0.0.1:8080/propose --model local --k 2 --dry-run
+```
+
+### Scaffolding & Cross-Surface Conversion (`init` / `convert`)
+```bash
+# Scaffold a minimal, immediately valid starter harness
+harness2-agy init my-harness --name my-harness --surface antigravity
+
+# Convert between antigravity, opencode, and codex surfaces
+harness2-agy convert my-harness --from antigravity --to codex --output my-harness-codex
 ```
 
 ### `/harness2-audit`
@@ -114,7 +127,7 @@ harness2-agy report --input .tmp_bench/report.json --html .tmp_bench/report.html
 
 ## 4. `harness2-engine` MCP Server (`mcp_config.json`)
 
-`mcp_config.json` exposes a pure-stdlib UTF-8 stdio JSON-RPC 2.0 server (`python -m harness2_agy.mcp_server`, or `harness2-agy mcp`) with **11 tools** and **4 resources**:
+`mcp_config.json` exposes a pure-stdlib UTF-8 stdio JSON-RPC 2.0 server (`python -m harness2_agy.mcp_server`, or `harness2-agy mcp`) with **12 tools** and **4 resources**:
 
 | MCP Tool | Purpose |
 | --- | --- |
@@ -129,6 +142,7 @@ harness2-agy report --input .tmp_bench/report.json --html .tmp_bench/report.html
 | `harness2_session_next` | Advance to the next step and materialize its `ContextTree` |
 | `harness2_session_submit` | Submit a candidate `Tree` for the active step |
 | `harness2_session_status` | Inspect `.harness2/runs/<id>/state.json` progress (`R`, `P`, stage) |
+| `harness2_convert` | Convert a harness directory between `antigravity`, `opencode`, and `codex` surfaces |
 
 **MCP Resources (`resources/list` & `resources/read`)**:
 - `harness2://surface/antigravity`

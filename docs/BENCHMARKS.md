@@ -1,4 +1,4 @@
-# Smoke & Verification Suite + Custom `TaskAdapter` Guide (v2.1.0)
+# Smoke & Verification Suite + Custom `TaskAdapter` Guide (v2.2.0)
 
 `harness2-antigravity` includes a **deterministic, zero-credential Smoke & Verification Suite** in `harness2_agy/benchmarks.py` to verify Harness²'s 2-axis Propose–Probe–Compose engine over harness **`Tree`** objects (normalized `dict[str, str]` file maps) and **`ContextTree`** directories (sanitized workspace snapshots), **`R = 4k` / `P = 3k`** budget identity (`R` rollouts, `P` proposer sessions), **`diversity`** (`unique_trees` and `mean_jaccard_distance` across candidates), `KEEP_BASE` regression resistance, and prior-guided Experience Library transfer locally without API keys or network access.
 
@@ -17,7 +17,7 @@ harness2-agy bench --output .tmp_bench --k 2 --modes parallel sequential
 harness2-agy report --input .tmp_bench/report.json --html .tmp_bench/report.html
 ```
 
-Outputs in `--output`:
+Outputs in `--output` (executed across domains in parallel via `ThreadPoolExecutor` with deterministic ordering and dynamic mode columns):
 - `report.json`: Base, INV-only, DOM-only, Parallel, Sequential, `KEEP_BASE` rate, `R=4k`, `P=3k`, `aux_sessions`, `diversity` for every mode, and Task-2 prior-guided transfer metrics.
 - `report.md`: Human-readable summary table (`render_markdown_report`).
 - `report.html`: Zero-dependency self-contained HTML dashboard (`render_html_report`) with `html.escape()`, inline SVG bar charts, `KEEP_BASE` badges, and light/dark CSS.

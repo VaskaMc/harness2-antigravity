@@ -12,9 +12,11 @@ from pathlib import Path
 from .benchmarks import DeterministicProposer, run_benchmark_suite, run_demo
 from .library import Library
 from .mcp_server import serve_stdio
+from .migrate import convert_directory
 from .proposers import CachingProposer, StdlibHttpProposer
 from .recursion import run_mode
 from .report import export_sarif, render_html_report
+from .scaffold import scaffold_plugin
 from .selection import select_final
 from .session import init_session, next_step, session_status, submit_step
 from .spec import BenchPrompts, BenchSpec, ProposerProtocol
@@ -287,39 +289,40 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 def _cmd_report(args: argparse.Namespace) -> int:
     data = json.loads(Path(args.input).read_text(encoding="utf-8"))
-    if "domains" in data and isinstance(data["domains"], list):
-        ov = data.get("overall", {})
-        modes_ov = ov.get("mode_pass_rates", {})
-        data = {
-            "k": data.get("k", "?"),
-            "overall": {
-                "base_rate": ov.get("base_pass_rate"),
-                "inv_only_rate": ov.get("inv_only_pass_rate"),
-                "dom_only_rate": ov.get("dom_only_pass_rate"),
-                "parallel_rate": modes_ov.get("parallel"),
-                "sequential_rate": modes_ov.get("sequential"),
-                "selected_rate": ov.get("selected_pass_rate"),
-                "library_entries": ov.get("library_entries", 0),
-            },
-            "domains": {
-                d["domain"]: {
-                    "base_rate": d.get("base_pass_rate"),
-                    "inv_only_rate": d.get("inv_only_pass_rate"),
-                    "dom_only_rate": d.get("dom_only_pass_rate"),
-                    "parallel_rate": d.get("modes", {}).get("parallel", {}).get("pass_rate"),
-                    "sequential_rate": d.get("modes", {}).get("sequential", {}).get("pass_rate"),
-                    "selected_rate": d.get("selected_pass_rate"),
-                    "kept_base": d.get("kept_base", False),
-                    "task2_transfer": {"rate": d.get("library_transfer", {}).get("task2_pass_rate")},
-                }
-                for d in data["domains"]
-            },
-        }
     html_out = render_html_report(data)
     out_path = Path(args.html)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html_out, encoding="utf-8")
     print(f"Wrote HTML dashboard to {out_path}")
+    return 0
+
+
+def _cmd_convert(args: argparse.Namespace) -> int:
+    res = convert_directory(
+        Path(args.src_dir),
+        Path(args.output),
+        from_surface=args.from_surface,
+        to_surface=args.to_surface,
+        plugin_name=args.name,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Converted {res['src_surface']} -> {res['dst_surface']} at {args.output} "
+            f"({len(res['files'])} files, warnings={len(res['warnings'])})"
+        )
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    res = scaffold_plugin(
+        Path(args.target_dir),
+        name=args.name,
+        surface=args.surface,
+        force=args.force,
+    )
+    print(json.dumps(res, indent=2, sort_keys=True))
     return 0
 
 
@@ -523,7 +526,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--mode", default="parallel", choices=["parallel", "sequential"])
     p_run.add_argument("--k", type=int, default=1, help="Recursion factor k")
     p_run.add_argument("--surface", default="antigravity", choices=["antigravity", "opencode", "codex"])
-    p_run.add_argument("--provider", default="custom", choices=["custom", "gemini", "openai"])
+    p_run.add_argument("--provider", default="custom", choices=["custom", "gemini", "openai", "anthropic"])
     p_run.add_argument("--endpoint", default="", help="HTTP proposer endpoint URL")
     p_run.add_argument("--model", default="gemini-2.5-pro", help="Model name")
     p_run.add_argument("--api-key-env", default="GEMINI_API_KEY", help="Env var holding API key")
@@ -536,6 +539,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--input", required=True, help="Input report.json path")
     p_rep.add_argument("--html", required=True, help="Output HTML path")
     p_rep.set_defaults(func=_cmd_report)
+
+    p_conv = sub.add_parser("convert", help="Convert a harness directory between surfaces")
+    p_conv.add_argument("src_dir", help="Source harness directory")
+    p_conv.add_argument(
+        "--from",
+        dest="from_surface",
+        required=True,
+        choices=["antigravity", "opencode", "codex"],
+        help="Source surface",
+    )
+    p_conv.add_argument(
+        "--to",
+        dest="to_surface",
+        required=True,
+        choices=["antigravity", "opencode", "codex"],
+        help="Destination surface",
+    )
+    p_conv.add_argument("--output", required=True, help="Destination directory")
+    p_conv.add_argument("--name", default=None, help="Optional converted plugin name")
+    p_conv.add_argument("--json", action="store_true", help="Output JSON")
+    p_conv.set_defaults(func=_cmd_convert)
+
+    p_init = sub.add_parser("init", help="Scaffold a valid starter harness/plugin")
+    p_init.add_argument("target_dir", help="Target directory")
+    p_init.add_argument("--name", default="my-harness", help="Harness/plugin name")
+    p_init.add_argument(
+        "--surface",
+        default="antigravity",
+        choices=["antigravity", "opencode", "codex"],
+        help="Target surface",
+    )
+    p_init.add_argument("--force", action="store_true", help="Overwrite non-empty directory")
+    p_init.set_defaults(func=_cmd_init)
 
     p_sess = sub.add_parser("session", help="Manage turn-driven Harness2 sessions")
     sess_sub = p_sess.add_subparsers(dest="session_action", required=True)

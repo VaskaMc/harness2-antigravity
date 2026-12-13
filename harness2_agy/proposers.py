@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from ._io import atomic_write_json
 from .spec import ProposerProtocol, ProposerReply
 from .tree import Tree, normalize_rel
 
@@ -151,9 +152,7 @@ class CachingProposer:
             "output_tokens": reply.output_tokens,
             "cost_usd": reply.cost_usd,
         }
-        tmp = cpath.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, cpath)
+        atomic_write_json(cpath, payload)
         return reply
 
 
@@ -210,11 +209,11 @@ class SubprocessProposer:
         raise RuntimeError("SubprocessProposer JSON output must be an object")
 
 
-_SUPPORTED_PROVIDERS = frozenset({"custom", "gemini", "openai"})
+_SUPPORTED_PROVIDERS = frozenset({"custom", "gemini", "openai", "anthropic"})
 
 
 class StdlibHttpProposer:
-    """Pure-stdlib HTTP JSON proposer supporting custom, Gemini, and OpenAI endpoints."""
+    """Pure-stdlib HTTP JSON proposer supporting custom, Gemini, OpenAI, and Anthropic endpoints."""
 
     def __init__(
         self,
@@ -260,6 +259,15 @@ class StdlibHttpProposer:
                 "model": self.model,
                 "messages": [{"role": "user", "content": prompt}],
             }
+        elif self.provider == "anthropic":
+            if api_key:
+                headers["x-api-key"] = api_key
+            headers["anthropic-version"] = "2023-06-01"
+            payload = {
+                "model": self.model,
+                "max_tokens": 4096,
+                "messages": [{"role": "user", "content": prompt}],
+            }
         else:
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
@@ -290,6 +298,20 @@ class StdlibHttpProposer:
                 text,
                 int(usage.get("prompt_tokens", 0)),
                 int(usage.get("completion_tokens", 0)),
+            )
+
+        if self.provider == "anthropic":
+            blocks = data.get("content", [])
+            text = "".join(
+                str(b.get("text", ""))
+                for b in blocks
+                if isinstance(b, dict) and b.get("type", "text") == "text"
+            )
+            usage = data.get("usage", {})
+            return _reply_from_text_usage(
+                text,
+                int(usage.get("input_tokens", 0)),
+                int(usage.get("output_tokens", 0)),
             )
 
         return _reply_from_dict(data, raw_text=raw)

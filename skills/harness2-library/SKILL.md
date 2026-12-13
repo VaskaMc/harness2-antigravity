@@ -6,7 +6,7 @@ description: >-
   to "check experience library", "query priors", "list library", or "/harness2-library".
 ---
 
-# Harness² Library — Domain-Stratified Experience Reuse (v2.1.0)
+# Harness² Library — Domain-Stratified Experience Reuse (v2.2.0)
 
 The Harness² Experience Library stores causal, answer-free lessons learned across tasks, stratified by domain (`accounting`, `devops_forensics`, `software_qa`, `security_hygiene`, `regression_guard`, `code_algorithms`, or custom domains) in `EXPERIENCE.md`, `INDEX.md`, `index.json`, and `meta.json`.
 
