@@ -1,0 +1,21 @@
+{
+  "name": "harness2",
+  "displayName": "Harness² — Recursive Agent Harnessing",
+  "version": "1.0.0",
+  "description": "Two-level recursive agent harnessing (Propose–Probe–Compose, Blind Selection, Experience Reflection, and Domain-Stratified Library) for Antigravity.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Vasif Majidli",
+    "url": "https://github.com/VaskaMc"
+  },
+  "homepage": "https://github.com/VaskaMc/harness2-antigravity",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/VaskaMc/harness2-antigravity"
+  },
+  "suggestedPrompts": [
+    "Use /harness2 to optimize my .agents/ workspace with Propose-Probe-Compose",
+    "Run /harness2-audit on this plugin or workspace to check surface & trigger hygiene",
+    "Run /harness2-benchmark to compare Base vs Parallel and Sequential Harness² pass rates"
+  ]
+}

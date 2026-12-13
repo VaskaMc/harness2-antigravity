@@ -1,0 +1,23 @@
+{
+  "harness2-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python scripts/hook_guard.py",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python scripts/hook_guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

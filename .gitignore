@@ -1,0 +1,25 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.pytest_tmp/
+*.egg-info/
+dist/
+build/
+
+# Harness² & temporary artifacts
+.tmp_*/
+runs/
+demo_out/
+.harness2/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

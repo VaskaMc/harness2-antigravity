@@ -1,0 +1,18 @@
+harness2-antigravity
+Copyright 2026 Vasif Majidli and contributors
+
+This project is an independent, community-maintained implementation and
+Antigravity-native adaptation of the Harness² (Harness-Squared) methodology
+introduced by Google Research:
+
+  Upstream Repository: https://github.com/google-research/harness2
+  Paper: "Harnessing Agents at Scale: Recursive Agent Harnessing" (arXiv:2610.14224)
+  Authors: Xu et al., Google Research (2026)
+
+Licensed under the Apache License, Version 2.0.
+
+Community Disclaimer:
+This repository (`harness2-antigravity`) is NOT an official Google or Google
+Research product, release, or endorsement. All Antigravity plugin bindings,
+hooks, deterministic benchmark adapters, and CLI tooling in this repository
+are maintained independently by the community under the Apache 2.0 License.

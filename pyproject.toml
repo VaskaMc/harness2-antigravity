@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "harness2-antigravity"
+version = "1.0.0"
+description = "Pure-stdlib self-improving harness for Google Antigravity plugins, rules, skills, agents, and hooks."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+harness2-agy = "harness2_agy.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["harness2_agy*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
