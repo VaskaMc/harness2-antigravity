@@ -1,7 +1,8 @@
-"""Cost and rollout/session budget ledger."""
+"""Thread-safe cost and rollout/session budget ledger."""
 
 from __future__ import annotations
 
+import threading
 from dataclasses import asdict, dataclass, field
 
 
@@ -23,12 +24,17 @@ class BudgetError(RuntimeError):
     """Raised when rollout/session identity or budget invariants are violated."""
 
 
+_AUX_SESSION_KINDS = frozenset({"repair", "select", "reflect"})
+_ALL_SESSION_KINDS = frozenset({"propose"}) | _AUX_SESSION_KINDS
+
+
 @dataclass(frozen=True)
 class Entry:
     """Single recorded rollout or session call."""
 
-    kind: str  # "rollout" or "session"
-    key: str
+    kind: str  # "rollout", "propose", "repair", "select", "reflect"
+    label: str
+    tokens: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
@@ -37,114 +43,171 @@ class Entry:
 
 @dataclass
 class Ledger:
-    """Tracks rollouts, sessions, token/USD spend, and always-on byte deltas."""
+    """Tracks rollouts, proposer/aux sessions, token/USD caps, and always-on deltas."""
 
     k: int
+    max_usd: float | None = None
+    max_tokens: int | None = None
     entries: list[Entry] = field(default_factory=list)
     always_on_deltas: list[tuple[str, int]] = field(default_factory=list)
-    _seen_rollouts: set[str] = field(default_factory=set, init=False, repr=False)
-    _seen_sessions: set[str] = field(default_factory=set, init=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.k < 1:
+            raise ValueError(f"k must be >= 1, got {self.k}")
+
+    def _check_caps_locked(self) -> None:
+        if self.max_usd is not None:
+            total_usd = sum(e.cost_usd for e in self.entries)
+            if total_usd > self.max_usd:
+                raise BudgetError(
+                    f"USD budget exceeded: {total_usd:.6f} > {self.max_usd:.6f}"
+                )
+        if self.max_tokens is not None:
+            total_tok = sum(e.tokens + e.input_tokens + e.output_tokens for e in self.entries)
+            if total_tok > self.max_tokens:
+                raise BudgetError(
+                    f"Token budget exceeded: {total_tok} > {self.max_tokens}"
+                )
 
     def rollout(
         self,
-        key: str,
+        label: str,
         *,
-        input_tokens: int = 0,
-        output_tokens: int = 0,
+        tokens: int = 0,
         cost_usd: float = 0.0,
         note: str = "",
     ) -> None:
-        """Record a rollout entry under *key*."""
-        self.entries.append(
-            Entry(
-                kind="rollout",
-                key=key,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cost_usd=cost_usd,
-                note=note,
+        """Record a rollout entry under *label*."""
+        with self._lock:
+            self.entries.append(
+                Entry(
+                    kind="rollout",
+                    label=label,
+                    tokens=tokens,
+                    cost_usd=cost_usd,
+                    note=note,
+                )
             )
-        )
-        self._seen_rollouts.add(key)
+            self._check_caps_locked()
 
     def session(
         self,
-        key: str,
+        label: str,
         *,
+        kind: str = "propose",
         input_tokens: int = 0,
         output_tokens: int = 0,
         cost_usd: float = 0.0,
         note: str = "",
     ) -> None:
-        """Record a proposer/session entry under *key*."""
-        self.entries.append(
-            Entry(
-                kind="session",
-                key=key,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cost_usd=cost_usd,
-                note=note,
+        """Record a proposer or auxiliary session entry under *label*."""
+        if kind not in _ALL_SESSION_KINDS:
+            raise ValueError(f"Unknown session kind {kind!r}; expected one of {sorted(_ALL_SESSION_KINDS)}")
+        with self._lock:
+            self.entries.append(
+                Entry(
+                    kind=kind,
+                    label=label,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost_usd=cost_usd,
+                    note=note,
+                )
             )
-        )
-        self._seen_sessions.add(key)
+            self._check_caps_locked()
 
     def record_always_on_delta(self, label: str, delta_bytes: int) -> None:
         """Record a change in always-on rule bytes."""
-        self.always_on_deltas.append((label, delta_bytes))
+        with self._lock:
+            self.always_on_deltas.append((label, delta_bytes))
 
     @property
     def R(self) -> int:
         """Total number of recorded rollouts."""
-        return sum(1 for e in self.entries if e.kind == "rollout")
+        with self._lock:
+            return sum(1 for e in self.entries if e.kind == "rollout")
 
     @property
     def P(self) -> int:
-        """Total number of recorded sessions."""
-        return sum(1 for e in self.entries if e.kind == "session")
+        """Total number of recorded primary proposer sessions (kind='propose')."""
+        with self._lock:
+            return sum(1 for e in self.entries if e.kind == "propose")
+
+    @property
+    def aux_sessions(self) -> int:
+        """Total number of auxiliary sessions (repair/select/reflect)."""
+        with self._lock:
+            return sum(1 for e in self.entries if e.kind in _AUX_SESSION_KINDS)
+
+    @property
+    def total_sessions(self) -> int:
+        """Total number of all sessions (propose + aux)."""
+        with self._lock:
+            return sum(1 for e in self.entries if e.kind in _ALL_SESSION_KINDS)
+
+    @property
+    def total_tokens(self) -> int:
+        """Total tokens across all rollouts and sessions."""
+        with self._lock:
+            return sum(e.tokens + e.input_tokens + e.output_tokens for e in self.entries)
 
     @property
     def usd(self) -> float:
         """Total recorded USD spend."""
-        return sum(e.cost_usd for e in self.entries)
+        with self._lock:
+            return sum(e.cost_usd for e in self.entries)
 
-    def assert_identity(self) -> None:
-        """Verify no duplicate keys and exact 4*k rollouts / 3*k sessions.
+    def assert_identity(self, k: int | None = None) -> None:
+        """Verify no duplicate labels and exact 4*k rollouts / 3*k propose sessions.
 
-        Duplicate keys are checked BEFORE counts so a duplicate-key failure
+        Duplicate labels are checked BEFORE counts so a duplicate-label failure
         is never masked by a count mismatch.
         """
-        rollout_keys = [e.key for e in self.entries if e.kind == "rollout"]
-        if len(rollout_keys) != len(set(rollout_keys)):
-            seen: set[str] = set()
-            dups = [k for k in rollout_keys if k in seen or seen.add(k)]  # type: ignore[func-returns-value]
-            raise BudgetError(f"Duplicate rollout keys: {dups}")
+        target_k = self.k if k is None else k
+        with self._lock:
+            rollout_labels = [e.label for e in self.entries if e.kind == "rollout"]
+            if len(rollout_labels) != len(set(rollout_labels)):
+                seen: set[str] = set()
+                dups = [lbl for lbl in rollout_labels if lbl in seen or seen.add(lbl)]  # type: ignore[func-returns-value]
+                raise BudgetError(f"Duplicate rollout labels: {dups}")
 
-        session_keys = [e.key for e in self.entries if e.kind == "session"]
-        if len(session_keys) != len(set(session_keys)):
-            seen_s: set[str] = set()
-            dups_s = [k for k in session_keys if k in seen_s or seen_s.add(k)]  # type: ignore[func-returns-value]
-            raise BudgetError(f"Duplicate session keys: {dups_s}")
+            propose_labels = [e.label for e in self.entries if e.kind == "propose"]
+            if len(propose_labels) != len(set(propose_labels)):
+                seen_p: set[str] = set()
+                dups_p = [lbl for lbl in propose_labels if lbl in seen_p or seen_p.add(lbl)]  # type: ignore[func-returns-value]
+                raise BudgetError(f"Duplicate session labels: {dups_p}")
 
-        exp_r = expected_rollouts(self.k)
-        exp_p = expected_sessions(self.k)
-        if self.R != exp_r:
-            raise BudgetError(f"Expected {exp_r} rollouts (4*{self.k}), got {self.R}")
-        if self.P != exp_p:
-            raise BudgetError(f"Expected {exp_p} sessions (3*{self.k}), got {self.P}")
+            exp_r = expected_rollouts(target_k)
+            exp_p = expected_sessions(target_k)
+            r_count = len(rollout_labels)
+            p_count = len(propose_labels)
+            if r_count != exp_r:
+                raise BudgetError(f"Expected {exp_r} rollouts (4*{target_k}), got {r_count}")
+            if p_count != exp_p:
+                raise BudgetError(f"Expected {exp_p} sessions (3*{target_k}), got {p_count}")
 
     def to_dict(self) -> dict[str, object]:
         """Serialize ledger state to a JSON-compatible dictionary."""
-        return {
-            "k": self.k,
-            "R": self.R,
-            "P": self.P,
-            "expected_R": expected_rollouts(self.k),
-            "expected_P": expected_sessions(self.k),
-            "usd": round(self.usd, 6),
-            "always_on_deltas": [
-                {"label": lbl, "delta_bytes": delta}
-                for lbl, delta in self.always_on_deltas
-            ],
-            "entries": [asdict(e) for e in self.entries],
-        }
+        with self._lock:
+            r_count = sum(1 for e in self.entries if e.kind == "rollout")
+            p_count = sum(1 for e in self.entries if e.kind == "propose")
+            aux_count = sum(1 for e in self.entries if e.kind in _AUX_SESSION_KINDS)
+            tot_tokens = sum(e.tokens + e.input_tokens + e.output_tokens for e in self.entries)
+            tot_usd = sum(e.cost_usd for e in self.entries)
+            return {
+                "k": self.k,
+                "R": r_count,
+                "P": p_count,
+                "aux_sessions": aux_count,
+                "total_sessions": p_count + aux_count,
+                "expected_R": expected_rollouts(self.k),
+                "expected_P": expected_sessions(self.k),
+                "total_tokens": tot_tokens,
+                "usd": round(tot_usd, 6),
+                "always_on_deltas": [
+                    {"label": lbl, "delta_bytes": delta}
+                    for lbl, delta in self.always_on_deltas
+                ],
+                "entries": [asdict(e) for e in self.entries],
+            }

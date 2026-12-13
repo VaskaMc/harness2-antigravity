@@ -8,11 +8,12 @@
   <a href="https://arxiv.org/abs/2610.14224"><img src="https://img.shields.io/badge/arXiv-2610.14224-b31b1b.svg?style=flat-square" alt="arXiv:2610.14224" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/Dependencies-Zero_(stdlib_only)-success?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/Release-v2.0.0-informational?style=flat-square" alt="Release v2.0.0" />
 </p>
 
 # Harness² for Google Antigravity
 
-**Recursive Agent Harnessing** — a pure-stdlib Python 3.11+ engine and native Google Antigravity plugin implementing the **Harness²** methodology from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224).
+**Recursive Agent Harnessing** — a pure-stdlib Python 3.11+ engine, stdio MCP server, and native Google Antigravity plugin implementing the **Harness²** methodology from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224).
 
 > **Community Attribution**: This repository is an independent, community-maintained Apache-2.0 implementation and Antigravity-native adaptation of Google Research's [`google-research/harness2`](https://github.com/google-research/harness2) methodology. It is not an official Google or Google Research product. See [NOTICE](NOTICE) for details.
 
@@ -22,40 +23,46 @@
 
 Most coding agents optimize *within* a fixed prompt and tool configuration. **Harness²** treats the agent harness itself (`rules/AGENTS.md`, `skills/`, `agents/`, `scripts/`, `hooks.json`) as a versioned, evolvable `Tree` and applies **two-level recursion**:
 
-1. **Harness-Level Recursion (Within-Task)**: For a given task, Harness² runs $k$ rounds of **Propose–Probe–Compose**—splitting proposals across **Invariants** (verification rules, edge-case guards) and **Domain** (domain workflows, scripts), probing candidates in isolated workspaces, composing the strongest edits, and choosing a winner via **anonymized blind selection** (`R = 4k` rollouts, `P = 3k` proposer sessions).
-2. **Harnessing-Level Recursion (Cross-Task)**: After selection, **Experience Reflection** performs causal attribution between the base and winning harness, distilling generalized `<experience>` rules into a domain-stratified **Experience Library** (`.harness2/library`) that bootstraps future tasks.
+1. **Harness-Level Recursion (Within-Task, 2-Axis Propose–Probe–Compose)**:
+   For a given task, Harness² runs $k$ parallel or sequential rounds:
+   - **Propose**: Splits proposals across **Invariant (`inv`)** (validation, safety, edge-case guards) and **Domain (`dom`)** (domain workflows, scripts, BM25 Experience Library priors).
+   - **Probe**: Runs all $2k$ candidate trees in isolated environments (`python -I` subprocess sandbox with `scrub_env()` in the verification suite) to gather observable `RunView` evidence.
+   - **Compose & Select**: Synthesizes $k$ composed trees, probes all $k$ finals, and picks the winner via **anonymized blind selection** (`A..Z` tags + `CHOICE: KEEP_BASE` regression resistance) under exact compute accounting (`R = 4k` rollouts, `P = 3k` proposer sessions).
+2. **Harnessing-Level Recursion (Cross-Task)**:
+   After selection, **Experience Reflection** performs causal attribution between the base and winning harness, distilling generalized `<experience>` entries into a domain-stratified **Experience Library** (`.harness2/library`) indexed with pure-stdlib BM25 for prior-guided transfer on future tasks.
 
 ```mermaid
 flowchart LR
-    Base["Base Harness Tree"] --> LibQuery["Query Experience Library"]
-    LibQuery --> Inv["Propose: Invariant Axis"]
-    LibQuery --> Dom["Propose: Domain Axis"]
-    Inv --> Probe["Probe Rollouts (Isolated RunView)"]
-    Dom --> Probe
-    Probe --> Compose["Compose Candidate Tree"]
-    Compose --> Select["Anonymized Blind Selection (A, B, ...)"]
+    Base["Base Harness Tree"] --> LibQuery["BM25 Query: Experience Library"]
+    LibQuery --> Inv["Propose: Invariant Axis (k)"]
+    LibQuery --> Dom["Propose: Domain Axis (k)"]
+    Inv --> Probe2k["Probe 2k Candidates (Isolated Sandbox)"]
+    Dom --> Probe2k
+    Probe2k --> Compose["Compose Candidate Trees (k)"]
+    Compose --> ProbeK["Probe k Composed Finals"]
+    ProbeK --> Select["Blind Selection (A..Z / KEEP_BASE)"]
     Select --> Winner["Winning Harness Tree"]
     Winner --> Reflect["Causal Reflection (<experience>)"]
     Reflect --> LibStore["Experience Library (EXPERIENCE.md / INDEX.md)"]
-    LibStore -. "Cross-Task Transfer" .-> LibQuery
+    LibStore -. "Prior-Guided Transfer" .-> LibQuery
 ```
 
 ---
 
-## Antigravity 8-Component Mapping
+## Antigravity Integration (Plugin + MCP + Session State Machine)
 
-Every Harness² primitive maps cleanly onto native Antigravity plugin primitives:
+Every Harness² primitive maps directly onto native Antigravity primitives:
 
 | # | Antigravity File | Harness² Role | Details |
 | --- | --- | --- | --- |
 | 1 | `rules/AGENTS.md` | Always-on invariants & triggers | Capped at `24,000` bytes (`ANTIGRAVITY_SURFACE.always_on_max`); holds core discipline & verbatim skill triggers |
-| 2 | `skills/harness2/SKILL.md` | `/harness2` orchestrator | Runs Propose–Probe–Compose, blind selection, and Experience Library persistence |
+| 2 | `skills/harness2/SKILL.md` | `/harness2` orchestrator | Drives 2-axis Propose–Probe–Compose, `session` state machine, blind selection, and Library persistence |
 | 3 | `skills/harness2-audit/SKILL.md` | `/harness2-audit` validator | Audits any Antigravity plugin or `.agents/` workspace via `validate` & `autotrigger` |
-| 4 | `skills/harness2-library/SKILL.md` | `/harness2-library` memory | Queries and reuses domain-stratified `EXPERIENCE.md` entries |
-| 5 | `skills/harness2-benchmark/SKILL.md` | `/harness2-benchmark` runner | Executes `demo` / `bench` and interprets `R=4k`, `P=3k`, diversity, and transfer |
+| 4 | `skills/harness2-library/SKILL.md` | `/harness2-library` memory | Queries and reuses BM25-ranked `EXPERIENCE.md` entries |
+| 5 | `skills/harness2-benchmark/SKILL.md` | `/harness2-benchmark` runner | Executes the 5-domain subprocess-sandboxed smoke & verification suite |
 | 6 | `agents/*.md` | Specialized subagents | `harness2-inv-editor`, `harness2-dom-editor`, `harness2-composer`, `harness2-selector` |
-| 7 | `scripts/*.py` | Deterministic runtime guards | `hook_guard.py` (< 50 ms protojson hook) and syntax-checked helper scripts |
-| 8 | `hooks.json` & `plugin.json` | Lifecycle & plugin manifest | Root `hooks.json` (`SessionStart`, `PostToolUse`) + strict 10-key `plugin.json` |
+| 7 | `mcp_config.json` & `scripts/*.py` | MCP server & runtime guards | `harness2-engine` stdio MCP server (7 tools) + `hook_guard.py` protojson hook |
+| 8 | `hooks.json` & `plugin.json` | Lifecycle & plugin manifest | Canonical `"harness2-guard"` (`SessionStart`, `PreInvocation`, `PostToolUse`) + strict 10-key `plugin.json` |
 
 ---
 
@@ -78,32 +85,34 @@ harness2-agy validate .
 harness2-agy doctor --plugin-dir .
 ```
 
-### 3. Run the Zero-Credential Demo & Benchmark Suite
+### 3. Run the Zero-Credential Smoke & Verification Suite
 
 ```bash
 # Quick deterministic demo (k=2)
 harness2-agy demo --output demo_out --k 2
 
-# Full 3-domain benchmark suite (parallel & sequential modes)
+# Full 5-domain factorized verification suite (parallel & sequential modes)
 harness2-agy bench --output bench_out --k 2 --modes parallel sequential
 ```
 
 ---
 
-## Benchmark Results
+## Smoke & Verification Suite Results (v2.0.0)
 
-`harness2-agy bench` evaluates three zero-credential domains (`accounting`, `devops_forensics`, `software_qa`) with 2 sequential tasks each, verifying `R = 4k`, `P = 3k`, candidate diversity, and cross-task Experience Library transfer:
+`harness2-agy bench` evaluates **5 zero-credential, subprocess-sandboxed domains** (`python -I`, `scrub_env()`, strict probe/oracle separation) with 2 tasks each—proving `inv` $\times$ `dom` complementarity, `KEEP_BASE` regression resistance, `R = 4k` / `P = 3k`, and prior-guided Task-2 transfer:
 
-Measured with `harness2-agy bench --output .tmp_bench --k 2` (`k = 2`, `R = 4k = 8`, `P = 3k = 6`, `library_entries = 3`):
+Measured with `harness2-agy bench --output .tmp_bench --k 2` (`k = 2`, `R = 4k = 8`, `P = 3k = 6`, `aux_sessions = 0`, `unique = 4`, `mean_jaccard_distance = 0.6333`, `library_entries = 5`):
 
-| Domain | Tasks | Base Pass Rate | Parallel (`k=2`) | Sequential (`k=2`) | Budget (`R` / `P`) | Diversity (Parallel) | Task-2 Transfer |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `accounting` | 2 | `0.0%` | `100.0%` | `100.0%` | `8` / `6` | `unique_trees=2`, `mean_jaccard=0.6` | `100.0%` (`query_hits=1`) |
-| `devops_forensics` | 2 | `0.0%` | `100.0%` | `100.0%` | `8` / `6` | `unique_trees=2`, `mean_jaccard=0.6` | `100.0%` (`query_hits=1`) |
-| `software_qa` | 2 | `0.0%` | `100.0%` | `100.0%` | `8` / `6` | `unique_trees=2`, `mean_jaccard=0.6` | `100.0%` (`query_hits=1`) |
-| **Overall** | **6** | **`0.0%`** | **`100.0%`** | **`100.0%`** | **`8` / `6`** | **`unique_trees=2`, `mean_jaccard=0.6`** | **`100.0%` (`3` library entries)** |
+| Domain | Base | INV-Only | DOM-Only | Parallel (`k=2`) | Sequential (`k=2`) | Selected (`KEEP_BASE`) | Budget (`R` / `P`) | Task-2 Transfer (`verbatim_task1=0.0%`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `accounting` | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `100.0%` | `100.0%` (`A`) | `8` / `6` | `100.0%` (`query_hits=1`) |
+| `devops_forensics` | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `100.0%` | `100.0%` (`A`) | `8` / `6` | `100.0%` (`query_hits=1`) |
+| `software_qa` | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `100.0%` | `100.0%` (`A`) | `8` / `6` | `100.0%` (`query_hits=1`) |
+| `security_hygiene` | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `100.0%` | `100.0%` (`A`) | `8` / `6` | `100.0%` (`query_hits=1`) |
+| `regression_guard` (`KEEP_BASE`) | `100.0%` | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `100.0%` (`KEEP_BASE`) | `8` / `6` | `100.0%` (`query_hits=1`) |
+| **Overall** | **`20.0%`** | **`0.0%`** | **`0.0%`** | **`80.0%`** | **`80.0%`** | **`100.0%` (`KEEP_BASE` guard `100.0%`)** | **`8` / `6`** | **`100.0%` (`5` library entries)** |
 
-See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for domain details and how to author custom `TaskAdapter` benchmarks.
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for domain details and how to author custom `TaskAdapter` suites.
 
 ---
 
@@ -112,19 +121,21 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for domain details and how to autho
 | Command | Description |
 | --- | --- |
 | `harness2-agy validate <path> [--surface antigravity\|opencode\|codex] [--json]` | Validate a plugin or harness tree against surface rules, byte caps, frontmatter, hooks, and manifest |
-| `harness2-agy autotrigger <path> [--dry-run]` | Check or verify verbatim skill trigger lines in `rules/AGENTS.md` |
+| `harness2-agy autotrigger <path> [--surface antigravity\|opencode\|codex] [--dry-run]` | Check or append verbatim skill trigger lines within the surface byte cap |
 | `harness2-agy demo --output <dir> [--k 2]` | Run a deterministic zero-credential Harness² demo |
-| `harness2-agy bench --output <dir> [--k 2] [--modes parallel sequential]` | Run the 3-domain benchmark suite and emit `report.json` + `report.md` |
-| `harness2-agy library {list,query,show} --root <dir> ...` | Inspect, query, or display domain-stratified Experience Library entries |
-| `harness2-agy doctor [--plugin-dir .]` | Verify Antigravity plugin layout, `plugin.json`, `hooks.json`, and `hook_guard.py` health |
+| `harness2-agy bench --output <dir> [--k 2] [--modes parallel sequential]` | Run the 5-domain sandboxed smoke & verification suite (`report.json` + `report.md`) |
+| `harness2-agy library {list,query,show} --root <dir> ...` | Inspect, BM25-query (`"..."` or `--task`), or display domain-stratified Experience Library entries |
+| `harness2-agy session {init,next,submit,status} ...` | Drive the disk-backed atomic turn-driven Harness² session state machine |
+| `harness2-agy mcp` | Start the pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server (`harness2-engine`) |
+| `harness2-agy doctor [--plugin-dir .]` | Verify Antigravity plugin layout, `plugin.json`, `logo`, `hooks.json`, `hook_guard.py`, and `mcp_config.json` |
 
 ---
 
 ## Documentation
 
-- [Architecture Deep Dive](docs/ARCHITECTURE.md) — `SurfaceSpec`, `Tree` validation, `R=4k`/`P=3k` budget identity, anti-leak tripwires, and Experience Library transfer
-- [Antigravity Plugin Guide](docs/ANTIGRAVITY_GUIDE.md) — Installation in `~/.gemini/config/plugins/harness2`, slash skills, and `hooks.json` camelCase protojson
-- [Benchmarks & Custom Adapters](docs/BENCHMARKS.md) — Built-in domains and writing custom `TaskAdapter` benchmarks
+- [Architecture Deep Dive](docs/ARCHITECTURE.md) — `SurfaceSpec`, `(tree, surface)` validation, `R=4k`/`P=3k` budget identity, anti-leak tripwires, and BM25 Experience Library
+- [Antigravity Plugin Guide](docs/ANTIGRAVITY_GUIDE.md) — Installation in `~/.gemini/config/plugins/harness2`, 7 `harness2-engine` MCP tools, `session` CLI, and canonical `hooks.json` protojson
+- [Smoke & Verification Suite + Custom Adapters](docs/BENCHMARKS.md) — 5 factorized domains, subprocess sandbox, and writing custom `TaskAdapter` suites
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ---

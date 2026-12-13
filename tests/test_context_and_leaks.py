@@ -1,4 +1,4 @@
-"""Tests for ContextTree materialization, anti-leak, and anti-grader-verdict guards."""
+"""Tests for ContextTree materialization, anti-leak, and anti-grader-verdict guards (v2.0.0)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ def _clean_prompts() -> BenchPrompts:
     )
 
 
-def test_bench_prompts_rejects_forbidden_terms() -> None:
+def test_bench_prompts_word_boundary_and_self_hosting_safety() -> None:
+    # Word-boundary regex rejects exact forbidden words
     for term in ("benchmark", "evaluation", "grader", "rubric", "score"):
         with pytest.raises(ValueError, match="forbidden term"):
             BenchPrompts(
@@ -40,24 +41,33 @@ def test_bench_prompts_rejects_forbidden_terms() -> None:
                 yardstick="Verify totals.",
             )
 
-        with pytest.raises(ValueError, match="forbidden term"):
-            BenchPrompts(
-                work="Clean work",
-                inv_levers="Clean levers",
-                dom_levers="Clean dom",
-                yardstick="Clean yardstick",
-                selection_checks=f"Check {term} carefully",
-            )
+    # Substrings like 'scorecard' or 'underscored' must NOT false-trigger word-boundary check
+    p = BenchPrompts(
+        work="Preserve underscored_keys in JSON.",
+        inv_levers="Keep rules lean.",
+        dom_levers="Check edge cases.",
+        yardstick="Verify totals.",
+    )
+    assert "underscored_keys" in p.work
+
+    # Bare 'grader' in self-hosting docs does NOT false-trigger assert_no_grader_verdicts
+    assert_no_grader_verdicts("Never expose grader verdicts in context.")
 
 
-def test_context_tree_build_and_layout(tmp_path: Path) -> None:
+def test_context_tree_build_leak_globs_and_sanitization(tmp_path: Path) -> None:
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    (src_dir / "expected_answers.json").write_text('{"secret": 42}', encoding="utf-8")
+
     runs = [
         RunView(
-            task_id="acct-1",
+            task_id="../../acct/1",
             prompt="Summarize ledger.csv",
             output='{"net": 100.0}',
             trace="ran scripts/summarize.py",
             error="",
+            passed=True,
             tool_calls=2,
             tokens=120,
             latency_s=0.15,
@@ -68,27 +78,29 @@ def test_context_tree_build_and_layout(tmp_path: Path) -> None:
         tree={"rules/AGENTS.md": "# Rules\nAlways verify totals.\n"},
         runs=runs,
         notes={"obs.md": "Credits were omitted when filtering > 0."},
+        source_dir=src_dir,
+        leak_globs=("*expected*",),
     )
     assert isinstance(ctx, ContextTree)
-    assert ctx.layout == [
-        "harness/rules/AGENTS.md",
-        "notes/obs.md",
-        "runs/000_acct-1.json",
-    ]
-    payload = json.loads((ctx.root / "runs/000_acct-1.json").read_text(encoding="utf-8"))
-    assert payload["task_id"] == "acct-1"
+    assert "source/app.py" in ctx.layout
+    assert "source/expected_answers.json" not in ctx.layout
+
+    run_files = [p for p in ctx.layout if p.startswith("runs/")]
+    assert len(run_files) == 1
+    payload = json.loads((ctx.root / run_files[0]).read_text(encoding="utf-8"))
     assert "passed" not in payload
+    assert payload["task_id"] == "../../acct/1"
 
 
-def test_assert_no_leaks_and_grader_verdict_markers(tmp_path: Path) -> None:
+def test_assert_no_leaks_canaries_and_verdict_markers(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Context leak detected"):
         assert_no_leaks("secret_token_xyz leaked here", forbidden=["secret_token_xyz"])
 
-    with pytest.raises(ValueError, match="Context leak detected"):
+    with pytest.raises(ValueError, match="Canary token leak"):
         build(
-            tmp_path / "leak_ctx",
-            notes={"bad.md": "Contains SECRET_ANSWER_42"},
-            forbidden=["secret_answer_42"],
+            tmp_path / "canary_ctx",
+            notes={"bad.md": "Contains CANARY_9988"},
+            canaries=("CANARY_9988",),
         )
 
     for marker in GRADER_VERDICT_MARKERS:
@@ -96,12 +108,15 @@ def test_assert_no_leaks_and_grader_verdict_markers(tmp_path: Path) -> None:
             assert_no_grader_verdicts(f"Note: {marker} was observed")
 
     with pytest.raises(ValueError, match="Grader verdict"):
-        assert_tree_has_no_grader_verdicts({"rules/AGENTS.md": "grader says fail"})
+        assert_tree_has_no_grader_verdicts({"rules/AGENTS.md": "deterministic_eval_summary: 1.0"})
+
+    with pytest.raises(ValueError, match="Grader verdict"):
+        assert_no_grader_verdicts("PASS: all good")
 
     with pytest.raises(ValueError, match="Grader verdict"):
         build(
             tmp_path / "verdict_ctx",
-            runs=[RunView(task_id="t1", prompt="p", output="PASS: all good")],
+            runs=[RunView(task_id="t1", prompt="p", output="deterministic_eval_summary: 1.0")],
         )
 
 

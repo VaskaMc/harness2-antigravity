@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from . import context, ledger, library, prompts, recursion, selection, spec, surface, tree
+from . import (
+    context,
+    ledger,
+    library,
+    prompts,
+    proposers,
+    recursion,
+    selection,
+    spec,
+    surface,
+    tree,
+)
 from .context import (
     GRADER_VERDICT_MARKERS,
     ContextTree,
@@ -24,6 +35,12 @@ from .prompts import (
     experience,
     propose,
     select,
+)
+from .proposers import (
+    CachingProposer,
+    StdlibHttpProposer,
+    SubprocessProposer,
+    scrub_env,
 )
 from .recursion import ModeResult, Stage, run_mode, run_parallel, run_sequential
 from .selection import (
@@ -69,7 +86,7 @@ from .tree import (
     write_tree,
 )
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "ANSWER_FREE",
@@ -85,6 +102,7 @@ __all__ = [
     "BenchPrompts",
     "BenchSpec",
     "BudgetError",
+    "CachingProposer",
     "ContextTree",
     "Entry",
     "Ledger",
@@ -95,6 +113,8 @@ __all__ = [
     "RunView",
     "Selection",
     "Stage",
+    "StdlibHttpProposer",
+    "SubprocessProposer",
     "SurfaceSpec",
     "TaskAdapter",
     "Tree",
@@ -129,12 +149,14 @@ __all__ = [
     "parse_experience",
     "prompts",
     "propose",
+    "proposers",
     "read_tree",
     "recursion",
     "reflect_experience",
     "run_mode",
     "run_parallel",
     "run_sequential",
+    "scrub_env",
     "select",
     "select_final",
     "selection",

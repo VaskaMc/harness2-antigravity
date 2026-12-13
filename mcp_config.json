@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "harness2-engine": {
+      "command": "python",
+      "args": ["-m", "harness2_agy.mcp_server"]
+    }
+  }
+}

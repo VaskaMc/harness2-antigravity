@@ -1,4 +1,4 @@
-"""Tests for SurfaceSpec and Tree validation/manipulation."""
+"""Tests for SurfaceSpec and Tree validation/manipulation (v2.0.0)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from harness2_agy.surface import (
 from harness2_agy.tree import (
     RESERVED_SCRIPTS,
     always_on_bytes,
-    always_on_text,
     autotrigger,
     check_hooks,
     check_manifest,
@@ -37,7 +36,7 @@ def _valid_agy_tree() -> dict[str, str]:
     return {
         "rules/AGENTS.md": "# Rules\n- When reconciling, load the `reconcile` skill.\n",
         "skills/reconcile/SKILL.md": (
-            "---\nname: reconcile\ndescription: Reconcile signed ledgers.\n---\n# Body\n"
+            "---\nname: reconcile\ndescription: >-\n  Reconcile signed ledgers\n  deterministically.\n---\n# Body\n"
         ),
         "agents/checker.md": (
             "---\nname: checker\ndescription: Checks outputs.\n---\n# Checker\n"
@@ -93,7 +92,7 @@ def test_always_on_byte_cap_and_empty_rejection() -> None:
     assert census["always_on_bytes"] == 24_000
 
 
-def test_skill_frontmatter_and_verbatim_trigger_validation() -> None:
+def test_skill_frontmatter_token_boundary_and_autotrigger() -> None:
     # Missing frontmatter
     t1 = {
         "rules/AGENTS.md": "Use `demo`.\n",
@@ -102,27 +101,35 @@ def test_skill_frontmatter_and_verbatim_trigger_validation() -> None:
     with pytest.raises(ValueError, match="missing YAML frontmatter"):
         validate(t1, ANTIGRAVITY_SURFACE)
 
-    # Mismatched name
-    t2 = {
+    # Empty folded block scalar must be rejected
+    t_empty_scalar = {
         "rules/AGENTS.md": "Use `demo`.\n",
-        "skills/demo/SKILL.md": "---\nname: other\ndescription: Desc\n---\n",
+        "skills/demo/SKILL.md": "---\nname: demo\ndescription: >-\n---\n",
     }
-    with pytest.raises(ValueError, match="!= directory"):
-        validate(t2, ANTIGRAVITY_SURFACE)
+    with pytest.raises(ValueError, match="Empty block scalar|missing 'description'"):
+        validate(t_empty_scalar, ANTIGRAVITY_SURFACE)
 
-    # Missing verbatim trigger in always-on
-    t3 = {
-        "rules/AGENTS.md": "# General rules only\n",
-        "skills/demo/SKILL.md": "---\nname: demo\ndescription: Desc\n---\n",
+    # Token-boundary: 'harness2-audit' must NOT satisfy trigger for 'harness2'
+    t_boundary = {
+        "rules/AGENTS.md": "- Load `harness2-audit`.\n",
+        "skills/harness2/SKILL.md": "---\nname: harness2\ndescription: Core.\n---\n",
+        "skills/harness2-audit/SKILL.md": "---\nname: harness2-audit\ndescription: Audit.\n---\n",
     }
-    with pytest.raises(ValueError, match="missing verbatim trigger"):
-        validate(t3, ANTIGRAVITY_SURFACE)
+    with pytest.raises(ValueError, match="missing verbatim trigger for skill 'harness2'"):
+        validate(t_boundary, ANTIGRAVITY_SURFACE)
 
-    # autotrigger fixes missing trigger
-    fixed = autotrigger(t3, ANTIGRAVITY_SURFACE)
-    assert "demo" in always_on_text(fixed, ANTIGRAVITY_SURFACE)
+    fixed = autotrigger(t_boundary, ANTIGRAVITY_SURFACE)
     census = validate(fixed, ANTIGRAVITY_SURFACE)
-    assert census["skills"] == ["demo"]
+    assert census["skills"] == ["harness2", "harness2-audit"]
+
+
+def test_subagent_name_must_match_stem_on_antigravity() -> None:
+    bad = {
+        "rules/AGENTS.md": "# Rules\n",
+        "agents/checker.md": "---\nname: wrong-name\ndescription: Mismatched.\n---\n",
+    }
+    with pytest.raises(ValueError, match="!= stem"):
+        validate(bad, ANTIGRAVITY_SURFACE)
 
 
 def test_opencode_and_codex_surfaces() -> None:
@@ -152,32 +159,44 @@ def test_opencode_and_codex_surfaces() -> None:
     assert codex_census["has_hooks"] is True
 
 
-def test_python_compile_and_missing_script_refs() -> None:
+def test_python_compile_and_script_refs_with_flags_and_reserved() -> None:
     bad_py = _valid_agy_tree()
     bad_py["scripts/broken.py"] = "def f(:\n  pass\n"
     with pytest.raises(ValueError, match="syntax error"):
         validate(bad_py, ANTIGRAVITY_SURFACE)
 
     missing_ref = _valid_agy_tree()
-    missing_ref["skills/reconcile/SKILL.md"] += "\nRun `python scripts/nonexistent.py`.\n"
+    missing_ref["skills/reconcile/SKILL.md"] += "\nRun `python3 -u scripts\\nonexistent.py`.\n"
     with pytest.raises(ValueError, match="missing python script"):
         validate(missing_ref, ANTIGRAVITY_SURFACE)
 
+    # RESERVED_SCRIPTS are exempt from tree presence check
+    reserved_ref = _valid_agy_tree()
+    reserved_ref["skills/reconcile/SKILL.md"] += "\nRun `python scripts/read_doc.py`.\n"
+    assert validate(reserved_ref, ANTIGRAVITY_SURFACE)["surface"] == "antigravity"
 
-def test_antigravity_and_codex_hooks_validation() -> None:
+
+def test_canonical_antigravity_and_codex_hooks_validation() -> None:
     good_agy = {
         "hooks.json": json.dumps(
             {
-                "guard-start": {"events": ["SessionStart"], "command": "python scripts/hook_guard.py"},
-                "guard-edit": {"event": "PostToolUse", "command": "python scripts/hook_guard.py"},
+                "harness2-guard": {
+                    "SessionStart": [{"type": "command", "command": "python scripts/hook_guard.py"}],
+                    "PostToolUse": [
+                        {
+                            "matcher": "write_file|edit_file",
+                            "hooks": [{"type": "command", "command": "python scripts/hook_guard.py", "timeout": 5}],
+                        }
+                    ],
+                }
             }
         )
     }
     assert check_hooks(good_agy, ANTIGRAVITY_SURFACE) == []
 
-    bad_agy = {"hooks.json": json.dumps({"bad": {"events": ["UnknownEvent"]}})}
+    bad_agy = {"hooks.json": json.dumps({"bad": {"UnknownEvent": []}})}
     errs = check_hooks(bad_agy, ANTIGRAVITY_SURFACE)
-    assert any("unknown event" in e for e in errs)
+    assert any("unsupported key" in e for e in errs)
 
     bad_codex = {".codex/hooks.json": json.dumps({"SessionStart": []})}
     codex_errs = check_hooks(bad_codex, CODEX_SURFACE)
@@ -190,7 +209,7 @@ def test_strict_plugin_manifest_validation() -> None:
             {
                 "name": "harness2",
                 "displayName": "Harness2",
-                "version": "1.0.0",
+                "version": "2.0.0",
                 "description": "Recursive agent harnessing.",
                 "logo": "assets/logo.svg",
                 "suggestedPrompts": ["Run audit", "Run bench"],
@@ -205,14 +224,14 @@ def test_strict_plugin_manifest_validation() -> None:
                 "name": "harness2",
                 "description": "Desc",
                 "license": "Apache-2.0",
-                "logo": "/abs/logo.txt",
+                "logo": "assets\\..\\logo.txt",
                 "suggestedPrompts": ["1", "2", "3", "4"],
             }
         )
     }
     errs = check_manifest(bad, ANTIGRAVITY_SURFACE)
     assert any("unsupported keys" in e for e in errs)
-    assert any("relative path" in e for e in errs)
+    assert any("relative POSIX path" in e for e in errs)
     assert any("at most 3 strings" in e for e in errs)
 
 

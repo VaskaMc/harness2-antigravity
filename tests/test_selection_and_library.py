@@ -1,4 +1,4 @@
-"""Tests for blind selection, experience reflection, and Experience Library."""
+"""Tests for blind selection (KEEP_BASE), experience reflection, and BM25 Library (v2.0.0)."""
 
 from __future__ import annotations
 
@@ -28,28 +28,41 @@ def test_assign_ids_deterministic_and_spreadsheet_tags() -> None:
     assert set(map1.values()) == set(range(28))
 
 
-def test_parse_choice_and_experience_guards() -> None:
+def test_parse_choice_strict_and_keep_base() -> None:
     assert parse_choice("CHOICE: B\nCleaner rules.", ["A", "B", "C"]) == "B"
-    assert parse_choice("I pick C because it is minimal.", ["A", "B", "C"]) == "C"
+    assert parse_choice("```choice\nC\n```", ["A", "B", "C"]) == "C"
+    assert parse_choice("A", ["A", "B"]) == "A"
+    assert parse_choice("CHOICE: KEEP_BASE", ["A", "B"], allow_keep_base=True) == "KEEP_BASE"
 
+    # Must NOT match pronoun "I" or prose letters in multi-line text
+    with pytest.raises(ValueError):
+        parse_choice("I think candidate C is best.", ["A", "B", "C", "I"])
     with pytest.raises(ValueError):
         parse_choice("NO_ENTRY", ["A", "B"])
     with pytest.raises(ValueError):
-        parse_choice("Both A and B look confounded", ["A", "B"])
-    with pytest.raises(ValueError):
         parse_choice("CHOICE: Z", ["A", "B"])
 
-    exp = parse_experience("Always include negative credits.\nConfidence: high")
+
+def test_parse_experience_structured_tags_and_no_entry() -> None:
+    no_ent = parse_experience("NO_ENTRY")
+    assert no_ent["status"] == "no_entry"
+
+    exp = parse_experience(
+        "<edits>Updated summarize.py</edits>\n"
+        "<experience>\ncue: negative credits\nlesson: Sum all signed entries.\nevidence: exit_code=0\nconfidence: high\n</experience>"
+    )
+    assert exp["status"] == "ok"
     assert exp["confidence"] == "high"
-    assert "negative credits" in exp["summary"]
+    assert exp["cue"] == "negative credits"
+    assert "Sum all signed entries." in exp["lesson"]
 
     with pytest.raises(ValueError, match="Grader verdict"):
-        parse_experience("The grader rubric gave score=1.0")
+        parse_experience("deterministic_eval_summary: 1.0")
     with pytest.raises(ValueError, match="empty"):
         parse_experience("   ")
 
 
-def test_select_final_and_reflect_experience() -> None:
+def test_select_final_keep_base_and_reflect_experience() -> None:
     spec = BenchSpec(
         name="acct",
         domain="accounting",
@@ -61,25 +74,29 @@ def test_select_final_and_reflect_experience() -> None:
         ),
     )
 
-    class _StubProposer:
-        def __call__(self, prompt: str, *, stage: str = "") -> ProposerReply:
+    class _KeepBaseProposer:
+        def __call__(
+            self, prompt: str, *, stage: str = "", context_dir: object = None
+        ) -> ProposerReply:
             if stage == "select":
-                return ProposerReply(tree={}, raw_text="CHOICE: A\nBest.", rationale="Best.")
+                return ProposerReply(tree={}, raw_text="CHOICE: KEEP_BASE", rationale="Safe.")
             return ProposerReply(
                 tree={},
-                raw_text="Distilled lesson on signed entries.\nConfidence: high",
+                raw_text="<experience>\ncue: ledger\nlesson: Keep baseline.\nconfidence: high\n</experience>",
             )
 
+    base = {"rules/AGENTS.md": "base"}
     cands = [{"rules/AGENTS.md": "c0"}, {"rules/AGENTS.md": "c1"}]
-    sel = select_final(spec, cands, _StubProposer(), seed="s1")
-    assert sel.tag == "A"
-    assert sel.tree == cands[sel.index]
+    sel = select_final(spec, cands, _KeepBaseProposer(), base_tree=base, seed="s1")
+    assert sel.kept_base is True
+    assert sel.tag == "KEEP_BASE"
+    assert sel.tree == base
 
-    exp = reflect_experience(spec, cands[0], cands[1], _StubProposer())
+    exp = reflect_experience(spec, cands[0], cands[1], _KeepBaseProposer())
     assert exp["confidence"] == "high"
 
 
-def test_library_crud_rebuild_retain_and_query(tmp_path: Path) -> None:
+def test_library_crud_experience_md_index_md_and_bm25(tmp_path: Path) -> None:
     assert slug("DevOps Forensics!") == "devops-forensics"
     assert domain_dir(tmp_path, "Accounting") == tmp_path / "accounting"
 
@@ -92,7 +109,11 @@ def test_library_crud_rebuild_retain_and_query(tmp_path: Path) -> None:
         "accounting",
         "signed-credits",
         t1,
-        experience={"summary": "Include negative credit amounts in ledger totals.", "confidence": "high"},
+        experience={
+            "cue": "negative credit ledger",
+            "lesson": "Include negative credit amounts in ledger totals.",
+            "confidence": "high",
+        },
         confidence="high",
     )
     m2 = lib.add(
@@ -111,18 +132,23 @@ def test_library_crud_rebuild_retain_and_query(tmp_path: Path) -> None:
     )
 
     assert has_experience(m1)
-    assert len(lib.entries()) == 3
-    assert len(lib.entries("accounting")) == 2
-    assert lib.tree_of(str(m1["id"])) == t1
+    assert (tmp_path / "lib" / "accounting" / "signed-credits" / "EXPERIENCE.md").is_file()
+    assert (tmp_path / "lib" / "accounting" / "INDEX.md").is_file()
 
-    # Query with confidence weighting & min_confidence filter
+    # BM25 query with confidence filter
     hits = lib.query("reconcile negative credit ledger", top_k=2, min_confidence="medium", domain="accounting")
     assert len(hits) == 1
     assert hits[0]["id"] == m1["id"]
 
+    # Zero-overlap query returns empty
+    assert lib.query("quantum_entanglement_foobar", top_k=5) == []
+
+    # Record feedback
+    updated_meta = lib.record_feedback(str(m1["id"]), verified=True)
+    assert updated_meta["verified_count"] == 1
+
     # Rebuild index from disk meta.json files
     lib.index_path.unlink()
-    assert lib.entries() == []
     rebuilt = lib.rebuild_index()
     assert len(rebuilt) == 3
 

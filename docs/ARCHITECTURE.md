@@ -1,6 +1,6 @@
-# Architecture Deep Dive
+# Architecture Deep Dive (v2.0.0)
 
-`harness2-antigravity` implements the **Harness² (Harness-Squared)** recursive agent-harnessing architecture from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224) as a pure-stdlib Python 3.11+ engine (`harness2_agy`) paired with a native Antigravity plugin bundle.
+`harness2-antigravity` implements the **Harness² (Harness-Squared)** recursive agent-harnessing architecture from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224) as a pure-stdlib Python 3.11+ engine (`harness2_agy`) paired with a native Antigravity plugin bundle and stdio MCP server.
 
 ---
 
@@ -9,89 +9,79 @@
 Harness² separates **how an agent is configured** from **how a task is solved**:
 
 1. **Harness-Level Recursion (Within-Task)**:
-   Given a base harness `Tree` and a task, the engine runs $k$ parallel or sequential **Propose–Probe–Compose** iterations:
-   - **Propose**: Split the search across two orthogonal axes—**Invariants (`inv`)** (rules, verification discipline, edge-case guards) and **Domain (`dom`)** (domain-specific workflows, scripts, schemas).
-   - **Probe**: Execute each proposed harness on the task environment and collect observable evidence (`RunView`).
-   - **Compose**: Synthesize the strongest invariant and domain improvements into a candidate harness, then run **anonymized blind selection** (`select_final`) to choose the winning tree without grader bias.
+   Given a base `Tree` and a task, the engine runs $k$ parallel or sequential **Propose–Probe–Compose** iterations:
+   - **Propose**: Split the search across two orthogonal axes—**Invariants (`inv`)** (rules, verification discipline, edge-case guards, `inv_levers`) and **Domain (`dom`)** (domain workflows, scripts, schemas, `dom_levers` + `Library` priors).
+   - **Probe**: Execute all $2k$ proposed candidate trees via `adapter.run()` (concurrently when `max_workers > 1`) and collect observable `RunView` evidence.
+   - **Compose**: Synthesize `inv` and `dom` improvements into $k$ composed candidate trees, probe all $k$ finals, and run **anonymized blind selection** (`select_final` with `A..Z` tags and `CHOICE: KEEP_BASE` regression resistance).
 2. **Harnessing-Level Recursion (Cross-Task)**:
-   After a task concludes, **Experience Reflection** (`reflect_experience`) performs causal attribution between the base harness and the selected harness, emitting a generalized `<experience>` entry into the domain-stratified **Experience Library** (`Library`). Subsequent tasks in the same domain retrieve relevant entries via `Library.query(...)`.
+   After a task concludes, **Experience Reflection** (`reflect_experience`) performs causal attribution between the base harness and the selected harness, emitting a generalized `<experience>` entry (`cue`, `lesson`, `evidence`, `confidence`) into the domain-stratified **Experience Library** (`Library`). Subsequent tasks in the same domain retrieve relevant entries via BM25 (`Library.query(...)`).
 
 ---
 
 ## 2. `SurfaceSpec` & Cross-Harness Abstraction
 
-`harness2_agy/surface.py` models each target agent runtime as a frozen `SurfaceSpec` dataclass rather than hardcoding paths:
+`harness2_agy/surface.py` models each target agent runtime as a frozen `SurfaceSpec` dataclass:
 
 | Field | `ANTIGRAVITY_SURFACE` | `OPENCODE_SURFACE` | `CODEX_SURFACE` |
 | --- | --- | --- | --- |
 | `always_on` | `("rules/AGENTS.md",)` | `("AGENTS.md",)` | `("AGENTS.md",)` |
-| `always_on_max` | `24_000` bytes | — | — |
-| `skill_dir` | `"skills"` | `"skills"` | `"skills"` |
-| `subagent_dir` | `"agents"` | `"agents"` | `"agents"` |
-| `hooks_file` | `"hooks.json"` | — | `"hooks/hooks.json"` |
-| `hooks_schema` | `"antigravity"` | — | `"codex"` |
-| `manifest_file` | `"plugin.json"` | — | — |
+| `always_on_max` | `24_000` bytes | `None` | `32_768` bytes |
+| `skill_dir` | `"skills"` | `".opencode/skills"` | `".agents/skills"` |
+| `skill_name_rule` | `"must_match"` | `"must_match"` | `"must_match"` |
+| `trigger_line` | ``- When <situation>, load the `{name}` skill.`` | ``- When <situation>, load the `{name}` skill.`` | ``- When <situation>, use `${name}`.`` |
+| `subagent_dir` | `"agents"` | `".opencode/agents"` | `".codex/agents"` |
+| `subagent_pattern` | `r"agents/([a-z0-9][a-z0-9_\-]*)\.md"` | `r"\.opencode/agents/([a-z0-9][a-z0-9_\-]*)\.md"` | `r"\.codex/agents/([a-z0-9][a-z0-9_\-]*)\.toml"` |
+| `subagent_requires_mode` | `False` | `True` | `False` |
+| `hooks_file` | `"hooks.json"` | `""` | `".codex/hooks.json"` |
+| `hooks_schema` | `"antigravity"` | `"none"` | `"codex"` |
+| `manifest_file` | `"plugin.json"` | `""` | `""` |
 
-In Antigravity (`ANTIGRAVITY_SURFACE`):
-- **Always-on byte cap**: `rules/AGENTS.md` is strictly capped at `24,000` bytes (`reject_empty_always_on=True`) to prevent context bloat.
-- **Skill matching**: `skill_name_rule="must_match"` requires every `skills/<name>/SKILL.md` to declare YAML frontmatter `name: <name>` and `description: ...`, and `autotrigger_file="rules/AGENTS.md"` requires a verbatim trigger line:
-  ```markdown
-  - When <situation>, load the `<name>` skill.
-  ```
-- **Hook events**: `hook_events` allows `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop`.
+In Antigravity (`ANTIGRAVITY_SURFACE`), `always_on_cap_reason`, `trigger_hint`, and `stubs` are actively consumed by `tree.py` during validation and autotrigger checks.
 
 ---
 
 ## 3. `Tree` Validation & Security
 
-`harness2_agy/tree.py` represents any harness configuration as `Tree = dict[str, str]` (relative POSIX path $\rightarrow$ UTF-8 content).
+`harness2_agy/tree.py` represents any harness configuration as `Tree = dict[str, str]` (normalized relative POSIX path $\rightarrow$ UTF-8 content). Every public helper takes **`(tree, surface)`** (e.g. `validate(tree, surface)`, `always_on_bytes(tree, surface)`, `autotrigger(tree, surface)`), normalizing all keys via `normalize_rel()` upfront.
 
-`validate(surface, tree)` enforces:
-1. **Path Normalization & Allowlist**: `normalize_rel` and `is_allowed` reject absolute paths, `..` traversal segments, and any path outside the surface's declared directories (`rules/`, `skills/`, `agents/`, `scripts/`, `assets/`, `hooks.json`, `plugin.json`).
-2. **Always-On Cap & Non-Empty Check**: `always_on_bytes(surface, tree) <= surface.always_on_max` and non-empty.
-3. **Skill & Subagent Frontmatter**: Every `skills/<name>/SKILL.md` and `agents/<stem>.md` must include valid YAML frontmatter with matching `name` and non-empty `description`.
-4. **Verbatim Autotrigger**: Every skill must be referenced in `rules/AGENTS.md` via `autotrigger(surface, tree)`.
-5. **Script Compilation & Reference Integrity**: Every `.py` file is syntax-checked via Python's `compile()`, and `python`/`python3` invocations in markdown/scripts are checked against existing files in the `Tree` (respecting `RESERVED_SCRIPTS`).
-6. **Strict `plugin.json` & `hooks.json` Checks**: `check_manifest` allows only Antigravity's 10 supported top-level keys, relative `logo` paths (`.png`, `.svg`, `.jpg`, `.jpeg`, `.webp`), and $\le 3$ non-empty `suggestedPrompts`. `check_hooks` validates the top-level hook-name-to-events mapping for `"antigravity"` (or `{"hooks": {...}}` for `"codex"`).
+`validate(tree, surface)` enforces:
+1. **Path Allowlist (`is_allowed(rel, surface)`)**: Rejects absolute paths, `..` traversal, Windows drive letters/backslashes, and any file outside the surface's harness allowlist. Note: `is_allowed()` intentionally does **not** allow `assets/` or non-`AGENTS.md` rule files in harness optimization trees.
+2. **Always-On Cap & Non-Empty Check**: `always_on_bytes(tree, surface) <= surface.always_on_max` and non-empty.
+3. **Multiline YAML Frontmatter (`_parse_frontmatter`)**: Supports folded (`>`, `>-`, `>+`) and literal (`|`, `|-`, `|+`) scalars, handles indented continuations safely, rejects empty block scalars, and enforces `name == stem` for both skills (`skills/<name>/SKILL.md`) and Antigravity subagents (`agents/<stem>.md`).
+4. **Token-Boundary Autotrigger**: `validate()` and `autotrigger(tree, surface)` match skill names using `(?<![A-Za-z0-9_-])<name>(?![A-Za-z0-9_-])` so `harness2` never false-matches `harness2-audit`, and `autotrigger()` skips appending if adding a trigger line would exceed `surface.always_on_max`.
+5. **Script Compilation & Reference Integrity (`_check_script_refs`)**: Syntax-checks all `.py` files via `compile()`, normalizes Windows backslashes (`scripts\x.py`), supports interpreter flags (`python3 -u scripts/x.py`), and exempts `RESERVED_SCRIPTS` (`read_doc.py`, `pack.py`, `unpack.py`).
+6. **Canonical `hooks.json` & Strict `plugin.json`**:
+   - `check_hooks` enforces the canonical Antigravity `hooks.json` schema (`{"<hook-name>": {"SessionStart": [...], "PreInvocation": [...], "PostToolUse": [{"matcher": "...", "hooks": [...]}]}}`).
+   - `check_manifest` allows only Antigravity's 10 official keys (`name`, `description`, `logo`, `suggestedPrompts`, `displayName`, `version`, `author`, `homepage`, `repository`, `disabled`) and blocks `\`, `:`, and `..` traversal in `logo`.
 
 ---
 
 ## 4. Budget Identity: `R = 4k` and `P = 3k`
 
-`harness2_agy/ledger.py` guarantees exact compute accounting for every run with branching factor $k$:
+`harness2_agy/ledger.py` enforces exact compute accounting for every run with branching factor $k \ge 1$ under a `threading.Lock()`:
 
 $$\text{Rollouts } R = 4k, \qquad \text{Proposer Sessions } P = 3k$$
 
 For each round $i \in \{1, \dots, k\}$:
-- **4 Rollouts**:
-  1. `inv` probe rollout
-  2. `dom` probe rollout
-  3. `compose` probe rollout
-  4. `base` / candidate comparison rollout
-- **3 Proposer Sessions**:
-  1. `inv` proposal session
-  2. `dom` proposal session
-  3. `compose` / aggregation session
+- **4 Rollouts**: `base` ($1$), `inv` probe ($1$), `dom` probe ($1$), and `compose` final probe ($1$).
+- **3 Proposer Sessions (`kind="propose"`)**: `inv` ($1$), `dom` ($1$), and `compose`/`agg` ($1$).
+- **Auxiliary Sessions (`aux_sessions`)**: `repair`, `select`, and `reflect` sessions are tracked separately in `aux_sessions`, `total_sessions`, `total_tokens`, and `usd` (with optional `max_usd` and `max_tokens` hard caps).
 
-`Ledger.assert_identity(k)` checks for **duplicate labels before checking counts**, raising `BudgetError` if any rollout or session label is duplicated or if $R \neq 4k$ or $P \neq 3k$.
-
-During `run_mode` (`harness2_agy/recursion.py`), if a proposer produces an invalid `Tree`, the engine grants **1 retry** with verbatim validation errors before falling back to the base tree so the `4k` / `3k` budget identity is never violated.
+`Ledger.assert_identity(k: int | None = None)` can be called with **no required arguments** (defaulting to `self.k`) and checks for duplicate labels before verifying $R = 4k$ and $P = 3k$.
 
 ---
 
 ## 5. Anti-Leak Tripwires
 
-To prevent overfitting or reward hacking during harness optimization, `harness2_agy/spec.py` and `harness2_agy/context.py` enforce three layers of anti-leak protection:
-
-1. **Prompt Guard (`BenchPrompts`)**: Rejects any `work`, `inv_levers`, `dom_levers`, `yardstick`, `domain_guidance`, or `selection_checks` string containing forbidden evaluation words (`benchmark`, `evaluation`, `grader`, `rubric`, `score`).
-2. **Context Isolation (`ContextTree` & `assert_no_leaks`)**: Strips any files matching `leak_globs` before materializing the proposer's `context_dir`.
-3. **Grader Verdict Scanner (`GRADER_VERDICT_MARKERS`)**: `assert_no_grader_verdicts` and `assert_tree_has_no_grader_verdicts` scan both on-disk context directories and candidate `Tree` dictionaries (as well as `<experience>` reflections in `selection.py`) to ensure grader verdicts never leak into harness artifacts.
+`harness2_agy/spec.py` and `harness2_agy/context.py` enforce three anti-leak layers:
+1. **Word-Boundary Prompt Guard (`BenchPrompts`)**: Rejects `\b(benchmark|evaluation|grader|rubric|score)\b` in prompt fields.
+2. **Context Isolation (`ContextTree` & `context.build()`)**: Sanitizes `task_id` and note filenames (`_safe_filename()` + `is_relative_to()`), strips `spec.leak_globs` when copying optional `source_dir` into `context/source/`, and never serializes `rv.passed` into `context/runs/*.json`.
+3. **Structured Verdict & Canary Scanner**: `GRADER_VERDICT_MARKERS` detects structured verdict fields (`deterministic_eval_summary`, `pass_rate`, line-anchored `^(?:GRADER_)?(?:PASS|FAIL|SCORE)\s*[:=]\s*\S+`) plus optional `BenchSpec.canary_tokens` without false-triggering on self-hosting documentation.
 
 ---
 
-## 6. Blind Selection & Experience Library Transfer
+## 6. Blind Selection, Experience Library & Smoke Suite
 
-- **Deterministic Anonymized Selection (`selection.py`)**: Candidate trees (base + composed candidates) are shuffled with a deterministic SHA-1 seed and assigned opaque labels (`A..Z`, `AA..`) via `assign_ids`. `select_final` picks the winner purely from observable `RunView` evidence (`ANSWER_FREE`, `EVIDENCE_BOUNDARY`).
-- **Causal Experience Library (`library.py`)**: `Library` stores domain-stratified `EXPERIENCE.md` entries and maintains `INDEX.md`.
-  - `Library.add(...)` persists a generalized pattern, confidence level, and causal diff.
-  - `Library.query(task_text, top_k=5, min_confidence="low")` performs deterministic token-overlap + confidence-weighted ranking so future tasks in the same domain (`accounting`, `devops_forensics`, `software_qa`, etc.) bootstrap from verified prior lessons without copying workspace-specific assumptions.
+- **Blind Selection (`selection.py`)**: `assign_ids` shuffles candidates with a deterministic SHA-1 seed into `A..Z, AA..`. `parse_choice(text, valid_tags, allow_keep_base=...)` strictly matches `CHOICE: <TAG>`, fenced ```` ```choice ```` blocks, or standalone single-line tags (immune to prose pronouns like `"I"`).
+- **Experience Library (`library.py`)**: Stores `EXPERIENCE.md`, `meta.json`, and `tree/` per entry, maintains `index.json` + per-domain `INDEX.md` with lockfile + atomic `os.replace()`, ranks priors via pure-stdlib BM25 (`query()`), and tracks verification outcomes via `record_feedback(entry_id, verified=...)`.
+- **Smoke & Verification Suite (`benchmarks.py`)**: A zero-credential, subprocess-sandboxed (`python -I`, `scrub_env()`, timeout) smoke/verification suite across 5 factorized domains proving `inv` $\times$ `dom` complementarity, `KEEP_BASE` regression resistance, and prior-guided Task-2 transfer.

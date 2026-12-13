@@ -1,4 +1,4 @@
-"""Tests for Antigravity hooks (scripts/hook_guard.py) and repo dogfood validation."""
+"""Tests for Antigravity hooks (scripts/hook_guard.py) and repo dogfood validation (v2.0.0)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ def _run_hook(payload: str, cwd: Path) -> subprocess.CompletedProcess[str]:
         [sys.executable, str(HOOK_SCRIPT)],
         input=payload,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         cwd=str(cwd),
         timeout=10,
@@ -27,35 +28,61 @@ def _run_hook(payload: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_hook_guard_session_start_without_and_with_library(tmp_path: Path) -> None:
-    payload = json.dumps({"hookEventName": "SessionStart", "workspacePaths": [str(tmp_path)], "cwd": str(tmp_path)})
+    payload = json.dumps(
+        {
+            "hookEventName": "SessionStart",
+            "workspacePaths": [f"file:///{tmp_path.as_posix().lstrip('/')}"],
+        }
+    )
 
-    # Without .harness2/library -> empty JSON object {}
     res_empty = _run_hook(payload, tmp_path)
     assert res_empty.returncode == 0
     assert json.loads(res_empty.stdout) == {}
 
-    # With .harness2/library -> injectSteps systemMessage
-    (tmp_path / ".harness2" / "library").mkdir(parents=True)
+    lib_dir = tmp_path / ".harness2" / "library"
+    lib_dir.mkdir(parents=True)
+    (lib_dir / "index.json").write_text("[]", encoding="utf-8")
+
     res_lib = _run_hook(payload, tmp_path)
     assert res_lib.returncode == 0
     data = json.loads(res_lib.stdout)
     assert "injectSteps" in data
-    assert isinstance(data["injectSteps"], list) and len(data["injectSteps"]) >= 1
     msg = data["injectSteps"][0]["systemMessage"]["systemMessage"]
     assert ".harness2/library" in msg
 
 
-def test_hook_guard_post_tool_use_and_malformed_stdin_fail_open(tmp_path: Path) -> None:
+def test_hook_guard_post_tool_use_to_pre_invocation_hygiene_and_fail_open(tmp_path: Path) -> None:
+    # Write a broken plugin.json and trigger PostToolUse
+    bad_plugin = tmp_path / "plugin.json"
+    bad_plugin.write_text("{broken json", encoding="utf-8")
+
     post_payload = json.dumps(
         {
             "hookEventName": "PostToolUse",
             "toolName": "write_file",
-            "toolInput": {"Path": str(tmp_path / "rules" / "AGENTS.md")},
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {"args": {"TargetFile": str(bad_plugin)}},
         }
     )
     res_post = _run_hook(post_payload, tmp_path)
     assert res_post.returncode == 0
-    assert isinstance(json.loads(res_post.stdout), dict)
+    assert json.loads(res_post.stdout) == {}
+    pending = tmp_path / ".harness2" / "pending_hygiene.json"
+    assert pending.is_file()
+
+    # PreInvocation consumes pending_hygiene.json and emits systemMessage
+    pre_payload = json.dumps(
+        {
+            "hookEventName": "PreInvocation",
+            "invocationNum": 1,
+            "workspacePaths": [str(tmp_path)],
+        }
+    )
+    res_pre = _run_hook(pre_payload, tmp_path)
+    assert res_pre.returncode == 0
+    pre_data = json.loads(res_pre.stdout)
+    assert "injectSteps" in pre_data
+    assert not pending.exists()
 
     # Malformed stdin must fail-open with exit 0 and valid JSON {}
     res_bad = _run_hook("{not valid json", tmp_path)
