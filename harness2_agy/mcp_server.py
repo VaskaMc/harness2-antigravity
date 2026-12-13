@@ -1,13 +1,23 @@
-"""Pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server for Harness² Engine.
+"""Pure-stdlib UTF-8 stdio JSON-RPC 2.0 MCP server for Harness² Engine (v2.1.0).
 
-Exposes 7 tools:
+Exposes 11 tools:
 - harness2_validate
 - harness2_autotrigger
 - harness2_diff
 - harness2_diversity
 - harness2_library_query
 - harness2_library_add
+- harness2_library_feedback
+- harness2_session_init
+- harness2_session_next
+- harness2_session_submit
 - harness2_session_status
+
+And 4 MCP resources:
+- harness2://surface/antigravity
+- harness2://surface/opencode
+- harness2://surface/codex
+- harness2://protocol/overview
 """
 
 from __future__ import annotations
@@ -18,8 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from harness2_agy.library import Library
-from harness2_agy.session import session_status
-from harness2_agy.surface import get_surface
+from harness2_agy.session import init_session, next_step, session_status, submit_step
+from harness2_agy.surface import SURFACES, get_surface
 from harness2_agy.tree import (
     autotrigger,
     diff_summary,
@@ -29,6 +39,12 @@ from harness2_agy.tree import (
     write_tree,
 )
 
+_SURFACE_SCHEMA: dict[str, Any] = {
+    "type": "string",
+    "enum": sorted(SURFACES.keys()),
+    "default": "antigravity",
+}
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "harness2_validate",
@@ -37,11 +53,7 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Path to plugin or workspace root."},
-                "surface": {
-                    "type": "string",
-                    "enum": ["antigravity", "opencode", "codex"],
-                    "default": "antigravity",
-                },
+                "surface": _SURFACE_SCHEMA,
             },
             "required": ["path"],
         },
@@ -53,11 +65,7 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Path to plugin or workspace root."},
-                "surface": {
-                    "type": "string",
-                    "enum": ["antigravity", "opencode", "codex"],
-                    "default": "antigravity",
-                },
+                "surface": _SURFACE_SCHEMA,
                 "dry_run": {"type": "boolean", "default": True},
             },
             "required": ["path"],
@@ -71,11 +79,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "base_path": {"type": "string"},
                 "candidate_path": {"type": "string"},
-                "surface": {
-                    "type": "string",
-                    "enum": ["antigravity", "opencode", "codex"],
-                    "default": "antigravity",
-                },
+                "surface": _SURFACE_SCHEMA,
             },
             "required": ["base_path", "candidate_path"],
         },
@@ -87,11 +91,7 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "paths": {"type": "array", "items": {"type": "string"}},
-                "surface": {
-                    "type": "string",
-                    "enum": ["antigravity", "opencode", "codex"],
-                    "default": "antigravity",
-                },
+                "surface": _SURFACE_SCHEMA,
             },
             "required": ["paths"],
         },
@@ -123,13 +123,69 @@ TOOLS: list[dict[str, Any]] = [
                 "evidence": {"type": "string", "default": ""},
                 "confidence": {"type": "string", "enum": ["low", "medium", "high"], "default": "medium"},
                 "tree_path": {"type": "string", "description": "Optional harness directory to snapshot."},
-                "surface": {
-                    "type": "string",
-                    "enum": ["antigravity", "opencode", "codex"],
-                    "default": "antigravity",
-                },
+                "surface": _SURFACE_SCHEMA,
             },
             "required": ["root", "domain", "cue", "lesson"],
+        },
+    },
+    {
+        "name": "harness2_library_feedback",
+        "description": "Record verification or contradiction feedback on a Harness² Library entry.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root": {"type": "string", "description": "Path to .harness2/library root."},
+                "entry_id": {"type": "string", "description": "Library entry ID (e.g. accounting/slug)."},
+                "verified": {"type": "boolean", "description": "True if verified, False if contradicted."},
+            },
+            "required": ["root", "entry_id", "verified"],
+        },
+    },
+    {
+        "name": "harness2_session_init",
+        "description": "Initialize a disk-backed turn-driven Harness² session.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string"},
+                "run_id": {"type": "string"},
+                "domain": {"type": "string", "default": "general"},
+                "mission": {"type": "string", "default": ""},
+                "k": {"type": "integer", "default": 2, "minimum": 1},
+                "mode": {"type": "string", "enum": ["parallel", "sequential"], "default": "parallel"},
+                "surface": _SURFACE_SCHEMA,
+                "library_root": {"type": "string"},
+            },
+            "required": ["workspace"],
+        },
+    },
+    {
+        "name": "harness2_session_next",
+        "description": "Fetch the next pending step and materialized ContextTree for a Harness² session.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_dir": {"type": "string", "description": "Path to .harness2/runs/<run_id>."},
+            },
+            "required": ["run_dir"],
+        },
+    },
+    {
+        "name": "harness2_session_submit",
+        "description": "Submit a step result (candidate tree, blind choice, or experience) to a Harness² session.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_dir": {"type": "string", "description": "Path to .harness2/runs/<run_id>."},
+                "step_id": {"type": "string"},
+                "tree_dir": {"type": "string"},
+                "output": {"type": "string", "default": ""},
+                "choice": {"type": "string", "default": ""},
+                "experience": {"type": "object"},
+                "tokens": {"type": "integer", "default": 0},
+                "cost_usd": {"type": "number", "default": 0.0},
+            },
+            "required": ["run_dir"],
         },
     },
     {
@@ -145,16 +201,75 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+RESOURCES: list[dict[str, str]] = [
+    *(
+        {
+            "uri": f"harness2://surface/{name}",
+            "name": f"{name.capitalize()} SurfaceSpec",
+            "description": f"File layout, always-on cap, and manifest rules for {name}.",
+            "mimeType": "application/json",
+        }
+        for name in sorted(SURFACES.keys())
+    ),
+    {
+        "uri": "harness2://protocol/overview",
+        "name": "Harness² Protocol Overview",
+        "description": "Summary of R=4k/P=3k budget identity, 2-axis Propose-Probe-Compose, and Blind Selection.",
+        "mimeType": "text/markdown",
+    },
+]
+
+
+def _surface_json(name: str) -> str:
+    surf = get_surface(name)
+    data = {
+        "name": surf.name,
+        "always_on": list(surf.always_on),
+        "always_on_max": surf.always_on_max,
+        "always_on_cap_reason": surf.always_on_cap_reason,
+        "skill_dir": surf.skill_dir,
+        "subagent_dir": surf.subagent_dir,
+        "hook_events": list(surf.hook_events),
+    }
+    return json.dumps(data, indent=2)
+
+
+def _protocol_overview() -> str:
+    return (
+        "# Harness² Protocol Overview (v2.1.0)\n\n"
+        "- **Budget Identity**: `R = 4k` rollouts (`k` base + `k` INV + `k` DOM + `k` Compose) "
+        "and `P = 3k` proposer sessions (`k` INV + `k` DOM + `k` Compose).\n"
+        "- **Answer-Free Optimization**: Never leak held-out grader verdicts into ContextTree or Library.\n"
+        "- **Blind Selection**: SHA-1 anonymized `A..Z` tags + `CHOICE: KEEP_BASE` regression guard.\n"
+        "- **Evidence-Is-Data**: Re-verify `EXPERIENCE.md` priors against current workspace files.\n"
+    )
+
+
+def _read_resource(uri: str) -> dict[str, Any]:
+    prefix = "harness2://surface/"
+    if uri.startswith(prefix):
+        name = uri[len(prefix) :]
+        if name in SURFACES:
+            return {"uri": uri, "mimeType": "application/json", "text": _surface_json(name)}
+    if uri == "harness2://protocol/overview":
+        return {"uri": uri, "mimeType": "text/markdown", "text": _protocol_overview()}
+    raise KeyError(f"Unknown resource URI: {uri}")
+
 
 def _call_tool(name: str, args: dict[str, Any]) -> Any:
     if name == "harness2_validate":
+        target = Path(str(args["path"]))
+        if not target.exists():
+            raise FileNotFoundError(f"Path does not exist: {target}")
         surf = get_surface(str(args.get("surface", "antigravity")))
-        tree = read_tree(Path(str(args["path"])), surf)
+        tree = read_tree(target, surf)
         return validate(tree, surf)
 
     if name == "harness2_autotrigger":
         surf = get_surface(str(args.get("surface", "antigravity")))
         root = Path(str(args["path"]))
+        if not root.exists():
+            raise FileNotFoundError(f"Path does not exist: {root}")
         before = read_tree(root, surf)
         after = autotrigger(before, surf)
         dry_run = bool(args.get("dry_run", True))
@@ -211,6 +326,41 @@ def _call_tool(name: str, args: dict[str, Any]) -> Any:
         )
         return {"added": entry}
 
+    if name == "harness2_library_feedback":
+        lib = Library(Path(str(args["root"])))
+        updated = lib.record_feedback(
+            str(args["entry_id"]),
+            verified=bool(args["verified"]),
+        )
+        return {"updated": updated}
+
+    if name == "harness2_session_init":
+        return init_session(
+            Path(str(args["workspace"])),
+            run_id=str(args["run_id"]) if args.get("run_id") else None,
+            domain=str(args.get("domain", "general")),
+            mission=str(args.get("mission", "")),
+            k=int(args.get("k", 2)),
+            mode=str(args.get("mode", "parallel")),
+            surface=str(args.get("surface", "antigravity")),
+            library_root=Path(str(args["library_root"])) if args.get("library_root") else None,
+        )
+
+    if name == "harness2_session_next":
+        return next_step(Path(str(args["run_dir"])))
+
+    if name == "harness2_session_submit":
+        return submit_step(
+            Path(str(args["run_dir"])),
+            step_id=str(args["step_id"]) if args.get("step_id") else None,
+            tree_dir=Path(str(args["tree_dir"])) if args.get("tree_dir") else None,
+            output=str(args.get("output", "")),
+            choice=str(args.get("choice", "")),
+            experience=args.get("experience") if isinstance(args.get("experience"), dict) else None,
+            tokens=int(args.get("tokens", 0)),
+            cost_usd=float(args.get("cost_usd", 0.0)),
+        )
+
     if name == "harness2_session_status":
         return session_status(Path(str(args["run_dir"])))
 
@@ -237,8 +387,8 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
             "id": req_id,
             "result": {
                 "protocolVersion": "2024-11-05",
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "harness2-engine", "version": "2.0.0"},
+                "capabilities": {"tools": {}, "resources": {}},
+                "serverInfo": {"name": "harness2-engine", "version": "2.1.0"},
             },
         }
 
@@ -247,6 +397,21 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
 
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": RESOURCES}}
+
+    if method == "resources/read":
+        uri = str(params.get("uri", ""))
+        try:
+            content = _read_resource(uri)
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"contents": [content]}}
+        except KeyError as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": str(exc)},
+            }
 
     if method == "tools/call":
         tool_name = params.get("name", "")

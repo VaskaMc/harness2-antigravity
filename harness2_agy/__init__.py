@@ -9,10 +9,12 @@ from . import (
     prompts,
     proposers,
     recursion,
+    report,
     selection,
     spec,
     surface,
     tree,
+    workspace_adapter,
 )
 from .context import (
     GRADER_VERDICT_MARKERS,
@@ -40,9 +42,11 @@ from .proposers import (
     CachingProposer,
     StdlibHttpProposer,
     SubprocessProposer,
+    parse_tree_from_reply,
     scrub_env,
 )
 from .recursion import ModeResult, Stage, run_mode, run_parallel, run_sequential
+from .report import export_sarif, render_html_report, render_markdown_report
 from .selection import (
     Selection,
     assign_ids,
@@ -85,8 +89,9 @@ from .tree import (
     validate,
     write_tree,
 )
+from .workspace_adapter import WorkspaceCommandAdapter, apply_harness
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 __all__ = [
     "ANSWER_FREE",
@@ -118,10 +123,12 @@ __all__ = [
     "SurfaceSpec",
     "TaskAdapter",
     "Tree",
+    "WorkspaceCommandAdapter",
     "__version__",
     "aggregate",
     "always_on_bytes",
     "always_on_text",
+    "apply_harness",
     "assert_no_grader_verdicts",
     "assert_no_leaks",
     "assert_tree_has_no_grader_verdicts",
@@ -138,6 +145,7 @@ __all__ = [
     "expected_rollouts",
     "expected_sessions",
     "experience",
+    "export_sarif",
     "get_surface",
     "has_experience",
     "is_allowed",
@@ -147,12 +155,16 @@ __all__ = [
     "normalize_rel",
     "parse_choice",
     "parse_experience",
+    "parse_tree_from_reply",
     "prompts",
     "propose",
     "proposers",
     "read_tree",
     "recursion",
     "reflect_experience",
+    "render_html_report",
+    "render_markdown_report",
+    "report",
     "run_mode",
     "run_parallel",
     "run_sequential",
@@ -167,5 +179,6 @@ __all__ = [
     "surface",
     "tree",
     "validate",
+    "workspace_adapter",
     "write_tree",
 ]

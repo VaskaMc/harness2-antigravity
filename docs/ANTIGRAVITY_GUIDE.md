@@ -1,4 +1,4 @@
-# Antigravity Plugin Guide (v2.0.0)
+# Antigravity Plugin Guide (v2.1.0)
 
 This guide covers installing `harness2` into Google Antigravity, using the 4 skills and `harness2-engine` MCP server, running the disk-backed `session` state machine, and understanding how root `hooks.json` integrates with Antigravity's camelCase protojson protocol.
 
@@ -23,6 +23,7 @@ python -m pip install -e "$env:USERPROFILE\.gemini\config\plugins\harness2"
 ### Verify the Installation
 
 ```bash
+cd ~/.gemini/config/plugins/harness2
 harness2-agy doctor --plugin-dir .
 harness2-agy validate .
 ```
@@ -37,7 +38,7 @@ Both commands should report **0 errors**.
 
 1. `name` (`"harness2"`)
 2. `displayName`
-3. `version` (`"2.0.0"`)
+3. `version` (`"2.1.0"`)
 4. `description`
 5. `logo` (`"assets/logo.svg"`)
 6. `author`
@@ -63,18 +64,33 @@ Both commands should report **0 errors**.
 
 ## 3. Using the Skills & CLI
 
-### `/harness2` & `harness2-agy session`
-Drive the disk-backed turn-driven Harness² state machine (`.harness2/runs/<id>/state.json`) with Antigravity subagents:
+### `/harness2` & `harness2-agy session` / `harness2-agy run`
+Drive the disk-backed turn-driven Harness² state machine (`.harness2/runs/<id>/state.json`, with strict `run_id` validation `[A-Za-z0-9_-]{1,64}`, cross-platform file locking, and `ContextTree` materialization under `<run_dir>/contexts/<step_id>/`) with Antigravity subagents:
 ```bash
-harness2-agy session init --workspace . --domain accounting --k 2
+harness2-agy session init --workspace . --domain accounting --mission "Reconcile signed ledger" --mode parallel --k 2
 harness2-agy session next --run-dir .harness2/runs/<id>
-harness2-agy session submit --run-dir .harness2/runs/<id> --tree-dir <candidate>
+harness2-agy session submit --run-dir .harness2/runs/<id> --step-id <id> --tree-dir <candidate>
 harness2-agy session status --run-dir .harness2/runs/<id>
+```
+
+Or run live workspace optimization directly against a test command (`WorkspaceCommandAdapter` + `StdlibHttpProposer` + `CachingProposer`):
+```bash
+# Gemini (reads GEMINI_API_KEY by default) — --dry-run previews diffs without writing; --apply writes winning harness
+export GEMINI_API_KEY="..."
+harness2-agy run --workspace . --test-cmd "pytest -q" --provider gemini --model gemini-2.5-pro --k 2 --dry-run
+
+# OpenAI (reads OPENAI_API_KEY via --api-key-env)
+export OPENAI_API_KEY="..."
+harness2-agy run --workspace . --test-cmd "pytest -q" --provider openai --api-key-env OPENAI_API_KEY --model gpt-4.1 --k 2 --apply
+
+# Custom OpenAI/JSON endpoint
+harness2-agy run --workspace . --test-cmd "pytest -q" --provider custom --endpoint http://127.0.0.1:8080/propose --model local --k 2 --dry-run
 ```
 
 ### `/harness2-audit`
 ```bash
 harness2-agy validate /path/to/plugin --surface antigravity
+harness2-agy validate /path/to/plugin --surface antigravity --sarif
 harness2-agy autotrigger /path/to/plugin --surface antigravity --dry-run
 ```
 
@@ -83,6 +99,7 @@ harness2-agy autotrigger /path/to/plugin --surface antigravity --dry-run
 harness2-agy library list --root .harness2/library
 harness2-agy library query "reconcile signed ledger" --root .harness2/library --domain accounting
 harness2-agy library show <entry-id> --root .harness2/library
+harness2-agy library feedback <entry-id> --root .harness2/library --verified
 ```
 (`library query` accepts either positional `"..."` or `--task "..."`.)
 
@@ -90,13 +107,14 @@ harness2-agy library show <entry-id> --root .harness2/library
 ```bash
 harness2-agy demo --output .tmp_demo --k 2
 harness2-agy bench --output .tmp_bench --k 2 --modes parallel sequential
+harness2-agy report --input .tmp_bench/report.json --html .tmp_bench/report.html
 ```
 
 ---
 
 ## 4. `harness2-engine` MCP Server (`mcp_config.json`)
 
-`mcp_config.json` exposes a pure-stdlib UTF-8 stdio JSON-RPC 2.0 server (`python -m harness2_agy.mcp_server`, or `harness2-agy mcp`) with **7 tools**:
+`mcp_config.json` exposes a pure-stdlib UTF-8 stdio JSON-RPC 2.0 server (`python -m harness2_agy.mcp_server`, or `harness2-agy mcp`) with **11 tools** and **4 resources**:
 
 | MCP Tool | Purpose |
 | --- | --- |
@@ -106,7 +124,17 @@ harness2-agy bench --output .tmp_bench --k 2 --modes parallel sequential
 | `harness2_diversity` | Compute `unique_trees` and `mean_jaccard_distance` across candidate trees |
 | `harness2_library_query` | Run BM25 retrieval over `.harness2/library` |
 | `harness2_library_add` | Persist a leak-checked `<experience>` entry to `.harness2/library` |
+| `harness2_library_feedback` | Record verification feedback (`verified` / `contradicted`) on an entry |
+| `harness2_session_init` | Initialize a disk-backed Harness² session |
+| `harness2_session_next` | Advance to the next step and materialize its `ContextTree` |
+| `harness2_session_submit` | Submit a candidate `Tree` for the active step |
 | `harness2_session_status` | Inspect `.harness2/runs/<id>/state.json` progress (`R`, `P`, stage) |
+
+**MCP Resources (`resources/list` & `resources/read`)**:
+- `harness2://surface/antigravity`
+- `harness2://surface/opencode`
+- `harness2://surface/codex`
+- `harness2://protocol/overview`
 
 ---
 
@@ -138,5 +166,5 @@ Antigravity expects `hooks.json` at the **plugin root** using the canonical `"ha
 ### How `scripts/hook_guard.py` Works
 - **`SessionStart`**: Checks for `.harness2/library/INDEX.md` or `index.json` and emits a concise 1-line `injectSteps` cue (`{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`), or `{}`.
 - **`PostToolUse` (`write_file|edit_file`)**: Actively checks edited harness files (`plugin.json`, `hooks.json`, `rules/AGENTS.md`, `skills/*/SKILL.md`, `agents/*.md`, `scripts/*.py`) for JSON syntax, Python `compile()`, the 24 KB cap, and verdict markers, writing any findings to `<workspace>/.harness2/pending_hygiene.json` and emitting `{}`.
-- **`PreInvocation`**: When `invocationNum == 0` or `pending_hygiene.json` exists, reads and deletes `pending_hygiene.json` and emits one concise `injectSteps` `systemMessage` warning; otherwise emits `{}`.
+- **`PreInvocation`**: Only emits a warning (`injectSteps` `systemMessage`) when `.harness2/pending_hygiene.json` exists (reading and deleting it); otherwise emits `{}`.
 - **Safety**: Decodes stdin explicitly as UTF-8, normalizes Windows `file://C:/...` and UNC paths, and fails open (`{}`) with exit code `0`.

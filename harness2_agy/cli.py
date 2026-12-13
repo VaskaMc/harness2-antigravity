@@ -9,12 +9,18 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .benchmarks import run_benchmark_suite, run_demo
+from .benchmarks import DeterministicProposer, run_benchmark_suite, run_demo
 from .library import Library
 from .mcp_server import serve_stdio
+from .proposers import CachingProposer, StdlibHttpProposer
+from .recursion import run_mode
+from .report import export_sarif, render_html_report
+from .selection import select_final
 from .session import init_session, next_step, session_status, submit_step
+from .spec import BenchPrompts, BenchSpec, ProposerProtocol
 from .surface import ANTIGRAVITY_SURFACE, get_surface
-from .tree import always_on_bytes, autotrigger, read_tree, validate, write_tree
+from .tree import always_on_bytes, autotrigger, diff_summary, read_tree, validate, write_tree
+from .workspace_adapter import WorkspaceCommandAdapter, apply_harness
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -22,7 +28,9 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     root = Path(args.path)
     if not root.exists():
         msg = f"Path does not exist: {root}"
-        if args.json:
+        if args.sarif:
+            print(json.dumps(export_sarif(root, [msg], surface_name=surface.name), indent=2))
+        elif args.json:
             print(json.dumps({"valid": False, "errors": [msg]}, indent=2))
         else:
             print(f"Validation failed: {msg}", file=sys.stderr)
@@ -32,13 +40,18 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     try:
         census = validate(tree, surface)
     except ValueError as exc:
-        if args.json:
-            print(json.dumps({"valid": False, "errors": str(exc).split(" | ")}, indent=2))
+        errs = str(exc).split(" | ")
+        if args.sarif:
+            print(json.dumps(export_sarif(root, errs, surface_name=surface.name), indent=2))
+        elif args.json:
+            print(json.dumps({"valid": False, "errors": errs}, indent=2))
         else:
             print(f"Validation failed: {exc}", file=sys.stderr)
         return 1
 
-    if args.json:
+    if args.sarif:
+        print(json.dumps(export_sarif(root, [], surface_name=surface.name), indent=2))
+    elif args.json:
         print(json.dumps({"valid": True, "census": census}, indent=2))
     else:
         print(
@@ -168,7 +181,146 @@ def _cmd_library(args: argparse.Namespace) -> int:
                 print(exp_md.strip())
         return 0
 
+    if args.lib_action == "feedback":
+        verified = bool(args.verified)
+        meta = lib.record_feedback(args.entry_id, verified=verified)
+        print(json.dumps(meta, indent=2, sort_keys=True))
+        return 0
+
     return 1
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    ws = Path(args.workspace)
+    surface = get_surface(args.surface)
+    seed_tree = read_tree(ws, surface)
+    if not seed_tree:
+        seed_tree = {"rules/AGENTS.md": f"# {args.domain} Harness\n"}
+
+    adapter = WorkspaceCommandAdapter(ws, args.test_cmd, domain=args.domain, surface=surface)
+    spec = BenchSpec(
+        name=f"ws-{args.domain}",
+        domain=args.domain,
+        prompts=BenchPrompts(
+            work=f"Improve workspace harness for {args.domain} while passing {args.test_cmd}.",
+            inv_levers="Keep always-on rules concise, modularize skills, and preserve invariants.",
+            dom_levers="Fix domain failure modes observed in workspace command outputs.",
+            yardstick="Workspace command exits 0 cleanly.",
+        ),
+        tasks=({"task_id": "ws-0", "prompt": f"Run {args.test_cmd}"},),
+        surface=surface,
+    )
+
+    if args.dry_run:
+        rv = adapter.run(spec.tasks[0], seed_tree, seed=0)
+        print(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "workspace": str(ws),
+                    "exit_code": rv.exit_code,
+                    "latency_s": round(rv.latency_s, 4),
+                    "output": rv.output[:500],
+                    "error": rv.error[:500],
+                },
+                indent=2,
+            )
+        )
+        return 0 if rv.exit_code == 0 else 1
+
+    proposer: ProposerProtocol
+    if args.endpoint:
+        proposer = StdlibHttpProposer(
+            args.endpoint,
+            model=args.model,
+            provider=args.provider,
+            api_key_env=args.api_key_env,
+        )
+    else:
+        proposer = DeterministicProposer()
+
+    if args.cache_dir:
+        proposer = CachingProposer(proposer, Path(args.cache_dir))
+
+    lib = Library(ws / ".harness2" / "library")
+    res = run_mode(
+        args.mode,
+        spec,
+        seed_tree,
+        proposer,
+        adapter,
+        k=args.k,
+        library=lib,
+    )
+    sel = select_final(
+        spec,
+        res.finals or [res.tree],
+        proposer,
+        candidate_runs=res.final_runs or None,
+        base_tree=seed_tree,
+        base_runs=[adapter.run(spec.tasks[0], seed_tree, seed=0)],
+        seed=f"run-{args.domain}-k{args.k}",
+    )
+
+    applied: dict[str, object] | None = None
+    if args.apply and not sel.kept_base:
+        applied = apply_harness(ws, sel.tree, surface=surface)
+
+    print(
+        json.dumps(
+            {
+                "mode": res.mode,
+                "k": res.k,
+                "R": res.ledger.R,
+                "P": res.ledger.P,
+                "selected_tag": sel.tag,
+                "kept_base": sel.kept_base,
+                "diff_summary": diff_summary(seed_tree, sel.tree),
+                "applied": applied,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    data = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    if "domains" in data and isinstance(data["domains"], list):
+        ov = data.get("overall", {})
+        modes_ov = ov.get("mode_pass_rates", {})
+        data = {
+            "k": data.get("k", "?"),
+            "overall": {
+                "base_rate": ov.get("base_pass_rate"),
+                "inv_only_rate": ov.get("inv_only_pass_rate"),
+                "dom_only_rate": ov.get("dom_only_pass_rate"),
+                "parallel_rate": modes_ov.get("parallel"),
+                "sequential_rate": modes_ov.get("sequential"),
+                "selected_rate": ov.get("selected_pass_rate"),
+                "library_entries": ov.get("library_entries", 0),
+            },
+            "domains": {
+                d["domain"]: {
+                    "base_rate": d.get("base_pass_rate"),
+                    "inv_only_rate": d.get("inv_only_pass_rate"),
+                    "dom_only_rate": d.get("dom_only_pass_rate"),
+                    "parallel_rate": d.get("modes", {}).get("parallel", {}).get("pass_rate"),
+                    "sequential_rate": d.get("modes", {}).get("sequential", {}).get("pass_rate"),
+                    "selected_rate": d.get("selected_pass_rate"),
+                    "kept_base": d.get("kept_base", False),
+                    "task2_transfer": {"rate": d.get("library_transfer", {}).get("task2_pass_rate")},
+                }
+                for d in data["domains"]
+            },
+        }
+    html_out = render_html_report(data)
+    out_path = Path(args.html)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(html_out, encoding="utf-8")
+    print(f"Wrote HTML dashboard to {out_path}")
+    return 0
 
 
 def _cmd_session(args: argparse.Namespace) -> int:
@@ -294,6 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Target surface",
     )
     p_val.add_argument("--json", action="store_true", help="Output JSON")
+    p_val.add_argument("--sarif", action="store_true", help="Output SARIF 2.1.0 JSON")
     p_val.set_defaults(func=_cmd_validate)
 
     p_auto = sub.add_parser("autotrigger", help="Add missing skill triggers to always-on rules")
@@ -354,6 +507,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_lib_show.add_argument("--domain", default=None, help="Optional domain")
     p_lib_show.add_argument("--json", action="store_true", help="Output JSON")
     p_lib_show.set_defaults(func=_cmd_library)
+
+    p_lib_fb = lib_sub.add_parser("feedback", help="Record verification feedback on a library entry")
+    p_lib_fb.add_argument("entry_id", help="Entry ID")
+    p_lib_fb.add_argument("--root", required=True, help="Library root directory")
+    fb_grp = p_lib_fb.add_mutually_exclusive_group(required=True)
+    fb_grp.add_argument("--verified", action="store_true", help="Mark entry as verified")
+    fb_grp.add_argument("--contradicted", action="store_true", help="Mark entry as contradicted")
+    p_lib_fb.set_defaults(func=_cmd_library)
+
+    p_run = sub.add_parser("run", help="Run Harness2 against a live workspace command")
+    p_run.add_argument("--workspace", default=".", help="Workspace root")
+    p_run.add_argument("--test-cmd", required=True, help="Command to evaluate workspace")
+    p_run.add_argument("--domain", default="workspace", help="Domain name")
+    p_run.add_argument("--mode", default="parallel", choices=["parallel", "sequential"])
+    p_run.add_argument("--k", type=int, default=1, help="Recursion factor k")
+    p_run.add_argument("--surface", default="antigravity", choices=["antigravity", "opencode", "codex"])
+    p_run.add_argument("--provider", default="custom", choices=["custom", "gemini", "openai"])
+    p_run.add_argument("--endpoint", default="", help="HTTP proposer endpoint URL")
+    p_run.add_argument("--model", default="gemini-2.5-pro", help="Model name")
+    p_run.add_argument("--api-key-env", default="GEMINI_API_KEY", help="Env var holding API key")
+    p_run.add_argument("--cache-dir", default=None, help="Optional CachingProposer directory")
+    p_run.add_argument("--dry-run", action="store_true", help="Run baseline command only")
+    p_run.add_argument("--apply", action="store_true", help="Apply selected harness to workspace")
+    p_run.set_defaults(func=_cmd_run)
+
+    p_rep = sub.add_parser("report", help="Render an HTML dashboard from report.json")
+    p_rep.add_argument("--input", required=True, help="Input report.json path")
+    p_rep.add_argument("--html", required=True, help="Output HTML path")
+    p_rep.set_defaults(func=_cmd_report)
 
     p_sess = sub.add_parser("session", help="Manage turn-driven Harness2 sessions")
     sess_sub = p_sess.add_subparsers(dest="session_action", required=True)

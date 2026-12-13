@@ -31,12 +31,12 @@ def test_benchmark_suite_5_domains_factorized_lift_and_transfer(tmp_path: Path) 
     assert report["expected_P"] == 6
 
     overall = report["overall"]
-    assert overall["base_pass_rate"] == 0.2  # 1 of 5 domains (regression_guard) passes at Base
+    assert overall["base_pass_rate"] == round(1 / 6, 4)  # 1 of 6 domains (regression_guard) passes at Base
     assert overall["inv_only_pass_rate"] < 1.0
     assert overall["dom_only_pass_rate"] < 1.0
     assert overall["selected_pass_rate"] == 1.0
     assert overall["keep_base_rate"] == 1.0
-    assert overall["library_entries"] == 5
+    assert overall["library_entries"] == 6
 
     by_domain = {d["domain"]: d for d in report["domains"]}
     assert set(by_domain) == {
@@ -45,9 +45,10 @@ def test_benchmark_suite_5_domains_factorized_lift_and_transfer(tmp_path: Path) 
         "software_qa",
         "security_hygiene",
         "regression_guard",
+        "code_algorithms",
     }
 
-    for dom_name in ("accounting", "devops_forensics", "software_qa", "security_hygiene"):
+    for dom_name in ("accounting", "devops_forensics", "software_qa", "security_hygiene", "code_algorithms"):
         d = by_domain[dom_name]
         assert d["base_pass_rate"] == 0.0
         assert d["inv_only_pass_rate"] == 0.0
@@ -67,6 +68,7 @@ def test_benchmark_suite_5_domains_factorized_lift_and_transfer(tmp_path: Path) 
 
     assert (tmp_path / "bench_out" / "report.json").is_file()
     assert (tmp_path / "bench_out" / "report.md").is_file()
+    assert (tmp_path / "bench_out" / "report.html").is_file()
 
 
 def test_run_demo(tmp_path: Path) -> None:
@@ -121,7 +123,7 @@ def test_cli_demo_bench_and_library(tmp_path: Path) -> None:
     res_list = _run_cli("library", "list", "--root", str(lib_dir), "--json")
     assert res_list.returncode == 0
     entries = json.loads(res_list.stdout)
-    assert len(entries) == 5
+    assert len(entries) == 6
 
     # Both positional query_text and --task flag work; negative --top-k rejected
     res_query = _run_cli("library", "query", "--task", "signed ledger credit", "--root", str(lib_dir), "--json")
@@ -138,3 +140,13 @@ def test_cli_demo_bench_and_library(tmp_path: Path) -> None:
     shown = json.loads(res_show.stdout)
     assert shown["meta"]["id"] == first_id
     assert "experience_md" in shown
+
+    res_fb = _run_cli("library", "feedback", first_id, "--root", str(lib_dir), "--verified")
+    assert res_fb.returncode == 0
+    fb_meta = json.loads(res_fb.stdout)
+    assert fb_meta["verified_count"] == 1
+
+    html_out = bench_dir / "custom.html"
+    res_rep = _run_cli("report", "--input", str(bench_dir / "report.json"), "--html", str(html_out))
+    assert res_rep.returncode == 0
+    assert html_out.is_file() and "<svg" in html_out.read_text(encoding="utf-8")

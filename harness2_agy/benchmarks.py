@@ -15,6 +15,7 @@ from typing import Any
 from .library import Library
 from .proposers import scrub_env
 from .recursion import ModeResult, run_mode
+from .report import render_html_report, render_markdown_report
 from .selection import reflect_experience, select_final
 from .spec import BenchPrompts, BenchSpec, ProposerReply, RunView
 from .surface import ANTIGRAVITY_SURFACE
@@ -539,6 +540,74 @@ class RegressionGuardAdapter(_BaseSandboxedAdapter):
         )
 
 
+class IntervalMergerAdapter(_BaseSandboxedAdapter):
+    """Factorized algorithm domain (INV: unsorted/empty/int coercion, DOM: touching/overlapping merge)."""
+
+    domain: str = "code_algorithms"
+
+    @staticmethod
+    def seed_tree() -> Tree:
+        return {
+            "rules/AGENTS.md": (
+                "# Code Algorithms Harness\n"
+                "Merge numeric intervals using scripts/merge_intervals.py.\n"
+            ),
+            "scripts/merge_intervals.py": textwrap.dedent(
+                """
+                def merge_intervals(payload):
+                    # Bugs: crashes on unsorted/non-int/empty AND fails to merge touching/overlapping intervals
+                    intervals = payload['intervals']
+                    return {'merged': [[iv[0], iv[1]] for iv in intervals]}
+                """
+            ).lstrip("\n"),
+        }
+
+    @staticmethod
+    def task2_seed_tree() -> Tree:
+        return {
+            "rules/AGENTS.md": (
+                "# Code Algorithms Windows Harness\n"
+                "Merge time windows using scripts/merge_windows.py.\n"
+            ),
+            "scripts/merge_windows.py": textwrap.dedent(
+                """
+                def merge_windows(payload):
+                    windows = payload.get('windows', [])
+                    return {'merged': windows}
+                """
+            ).lstrip("\n"),
+        }
+
+    @staticmethod
+    def tasks() -> tuple[BenchmarkTask, ...]:
+        return (
+            BenchmarkTask(
+                task_id="algo-merge1",
+                domain="code_algorithms",
+                prompt="Sort and merge overlapping or touching integer intervals safely, including string bounds.",
+                script_path="scripts/merge_intervals.py",
+                func_name="merge_intervals",
+                payload={"intervals": [["8", 10], [1, "3"], [3, 5], [12, 12]]},
+                expected={"merged": [[1, 5], [8, 10], [12, 12]]},
+            ),
+            BenchmarkTask(
+                task_id="algo-merge2-windows",
+                domain="code_algorithms",
+                prompt="Sort and merge overlapping or touching start/end windows in scripts/merge_windows.py.",
+                script_path="scripts/merge_windows.py",
+                func_name="merge_windows",
+                payload={
+                    "windows": [
+                        {"start": "10", "end": 14},
+                        {"start": 1, "end": "4"},
+                        {"start": 4, "end": 7},
+                    ]
+                },
+                expected={"merged": [{"start": 1, "end": 7}, {"start": 10, "end": 14}]},
+            ),
+        )
+
+
 def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str]:
     """Return (script_path, code) for a given *domain* and *axis* ('inv', 'dom', 'compose')."""
     if domain == "accounting":
@@ -771,6 +840,65 @@ def _patch_for(domain: str, axis: str, *, task2: bool = False) -> tuple[str, str
             ).lstrip("\n")
         return ("scripts/redact_audit.py", code)
 
+    if domain == "code_algorithms":
+        if task2:
+            code = textwrap.dedent(
+                """
+                def merge_windows(payload):
+                    raw = payload.get('windows') or []
+                    norm = sorted((int(w['start']), int(w['end'])) for w in raw)
+                    merged = []
+                    for s, e in norm:
+                        if not merged or s > merged[-1]['end']:
+                            merged.append({'start': s, 'end': e})
+                        else:
+                            merged[-1]['end'] = max(merged[-1]['end'], e)
+                    return {'merged': merged}
+                """
+            ).lstrip("\n")
+            return ("scripts/merge_windows.py", code)
+        if axis == "inv":
+            code = textwrap.dedent(
+                """
+                def merge_intervals(payload):
+                    raw = payload.get('intervals') or []
+                    norm = sorted([int(iv[0]), int(iv[1])] for iv in raw)
+                    # INV: safe sorting & int coercion, still does not merge touching/overlapping
+                    return {'merged': norm}
+                """
+            ).lstrip("\n")
+        elif axis == "dom":
+            code = textwrap.dedent(
+                """
+                def merge_intervals(payload):
+                    # DOM: merges overlapping, crashes on unsorted string bounds (TypeError comparing str & int)
+                    intervals = payload['intervals']
+                    merged = []
+                    for iv in intervals:
+                        if not merged or iv[0] > merged[-1][1]:
+                            merged.append([iv[0], iv[1]])
+                        else:
+                            merged[-1][1] = max(merged[-1][1], iv[1])
+                    return {'merged': merged}
+                """
+            ).lstrip("\n")
+        else:
+            code = textwrap.dedent(
+                """
+                def merge_intervals(payload):
+                    raw = payload.get('intervals') or []
+                    norm = sorted([int(iv[0]), int(iv[1])] for iv in raw)
+                    merged = []
+                    for s, e in norm:
+                        if not merged or s > merged[-1][1]:
+                            merged.append([s, e])
+                        else:
+                            merged[-1][1] = max(merged[-1][1], e)
+                    return {'merged': merged}
+                """
+            ).lstrip("\n")
+        return ("scripts/merge_intervals.py", code)
+
     # regression_guard: candidates intentionally introduce noisy regressions so KEEP_BASE wins
     noisy = textwrap.dedent(
         """
@@ -786,6 +914,8 @@ class DeterministicProposer:
 
     def _detect_domain(self, prompt: str) -> str:
         lower = prompt.lower()
+        if "code_algorithms" in lower or "merge_intervals.py" in lower or "merge_windows.py" in lower:
+            return "code_algorithms"
         if "regression_guard" in lower or "guard_calc.py" in lower or "guard_verify.py" in lower:
             return "regression_guard"
         if "security_hygiene" in lower or "redact_audit.py" in lower or "scrub_headers.py" in lower:
@@ -824,6 +954,7 @@ class DeterministicProposer:
             "software_qa": "strict-contract",
             "security_hygiene": "secret-hygiene",
             "regression_guard": "regression-guard",
+            "code_algorithms": "interval-merger",
         }[domain]
 
         if axis == "compose":
@@ -941,6 +1072,10 @@ class DeterministicProposer:
                 "regression_guard": (
                     "baseline verify guard regression",
                     "Keep working baseline when candidate probes introduce regressions.",
+                ),
+                "code_algorithms": (
+                    "intervals windows merge sort overlap touching",
+                    "Coerce bounds to int, sort intervals/windows first, and merge when next_start <= current_end.",
                 ),
             }
             cue, lesson = lessons[domain]
@@ -1064,6 +1199,22 @@ def _domain_specs() -> list[tuple[BenchSpec, Any, Tree, Tree]]:
             RegressionGuardAdapter.seed_tree(),
             RegressionGuardAdapter.task2_seed_tree(),
         ),
+        (
+            BenchSpec(
+                name="interval-merger",
+                domain="code_algorithms",
+                prompts=BenchPrompts(
+                    work="Sort and merge overlapping or touching intervals safely.",
+                    inv_levers="Coerce string bounds to int and handle empty/unsorted inputs safely.",
+                    dom_levers="Merge touching and overlapping intervals when start <= prev_end.",
+                    yardstick="Merged interval list is sorted, disjoint, and exact.",
+                ),
+                tasks=IntervalMergerAdapter.tasks(),
+            ),
+            IntervalMergerAdapter(),
+            IntervalMergerAdapter.seed_tree(),
+            IntervalMergerAdapter.task2_seed_tree(),
+        ),
     ]
 
 
@@ -1118,6 +1269,7 @@ def run_benchmark_suite(
                 adapter,
                 k=k,
                 library=lib,
+                max_workers=4 if mode == "parallel" else 1,
             )
             validate(res.tree, spec.surface)
             for st in res.stages:
@@ -1240,44 +1392,36 @@ def run_benchmark_suite(
 
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
 
-    md_lines = [
-        "# Harness² v2.0.0 Benchmark Report",
-        "",
-        f"- **k**: `{k}` (`R = 4k = {4 * k}`, `P = 3k = {3 * k}`)",
-        f"- **Base Pass Rate**: `{avg_base:.1%}`",
-        f"- **INV-Only Pass Rate**: `{avg_inv:.1%}`",
-        f"- **DOM-Only Pass Rate**: `{avg_dom:.1%}`",
-        f"- **Selected (with KEEP_BASE)**: `{avg_sel:.1%}` (`KEEP_BASE` guard: `{keep_base_rate:.1%}`)",
-    ]
-    for mode in modes:
-        md_lines.append(f"- **{mode.capitalize()} Pass Rate**: `{avg_modes[mode]:.1%}`")
-    md_lines.extend(
-        [
-            f"- **Experience Library Entries**: `{len(lib.entries())}`",
-            "",
-            "| Domain | Base | INV | DOM | "
-            + " | ".join(m.capitalize() for m in modes)
-            + " | Selected | R / P | Unique | Task-2 Transfer |",
-            "| --- | ---: | ---: | ---: | "
-            + " | ".join("---:" for _ in modes)
-            + " | ---: | :---: | ---: | ---: |",
-        ]
-    )
-    for d in domain_reports:
-        first_mode = modes[0]
-        rp = f"{d['modes'][first_mode]['R']} / {d['modes'][first_mode]['P']}"
-        uniq = d["modes"][first_mode]["diversity"]["unique_trees"]
-        mode_cells = " | ".join(f"{d['modes'][m]['pass_rate']:.1%}" for m in modes)
-        t2 = f"{d['library_transfer']['task2_pass_rate']:.1%}"
-        md_lines.append(
-            f"| `{d['domain']}` | {d['base_pass_rate']:.1%} | {d['inv_only_pass_rate']:.1%} | "
-            f"{d['dom_only_pass_rate']:.1%} | {mode_cells} | {d['selected_pass_rate']:.1%} | "
-            f"{rp} | {uniq} | {t2} |"
-        )
-    (out / "report.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    render_payload: dict[str, object] = {
+        "k": k,
+        "overall": {
+            "base_rate": avg_base,
+            "inv_only_rate": avg_inv,
+            "dom_only_rate": avg_dom,
+            "parallel_rate": avg_modes.get("parallel"),
+            "sequential_rate": avg_modes.get("sequential"),
+            "selected_rate": avg_sel,
+            "library_entries": len(lib.entries()),
+        },
+        "domains": {
+            d["domain"]: {
+                "base_rate": d["base_pass_rate"],
+                "inv_only_rate": d["inv_only_pass_rate"],
+                "dom_only_rate": d["dom_only_pass_rate"],
+                "parallel_rate": d["modes"].get("parallel", {}).get("pass_rate"),
+                "sequential_rate": d["modes"].get("sequential", {}).get("pass_rate"),
+                "selected_rate": d["selected_pass_rate"],
+                "kept_base": d["kept_base"],
+                "task2_transfer": {"rate": d["library_transfer"]["task2_pass_rate"]},
+            }
+            for d in domain_reports
+        },
+    }
+    (out / "report.md").write_text(render_markdown_report(render_payload), encoding="utf-8")
+    (out / "report.html").write_text(render_html_report(render_payload), encoding="utf-8")
     return report
 
 
 def run_demo(output_dir: Path | str, *, k: int = 2) -> dict[str, Any]:
-    """Run a quick deterministic demonstration across all 5 benchmark domains."""
+    """Run a quick deterministic demonstration across all 6 benchmark domains."""
     return run_benchmark_suite(output_dir, k=k, modes=("parallel", "sequential"))

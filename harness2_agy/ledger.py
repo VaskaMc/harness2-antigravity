@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 
 def expected_rollouts(k: int) -> int:
@@ -197,6 +198,8 @@ class Ledger:
             tot_usd = sum(e.cost_usd for e in self.entries)
             return {
                 "k": self.k,
+                "max_usd": self.max_usd,
+                "max_tokens": self.max_tokens,
                 "R": r_count,
                 "P": p_count,
                 "aux_sessions": aux_count,
@@ -211,3 +214,45 @@ class Ledger:
                 ],
                 "entries": [asdict(e) for e in self.entries],
             }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Ledger:
+        """Restore a Ledger from a serialized dictionary produced by *to_dict*."""
+        k_val = int(data.get("k", 1))
+        max_usd_raw = data.get("max_usd")
+        max_tok_raw = data.get("max_tokens")
+        max_usd = float(max_usd_raw) if max_usd_raw is not None else None
+        max_tokens = int(max_tok_raw) if max_tok_raw is not None else None
+
+        entries: list[Entry] = []
+        for raw_entry in data.get("entries", []):
+            if not isinstance(raw_entry, dict):
+                continue
+            entries.append(
+                Entry(
+                    kind=str(raw_entry.get("kind", "rollout")),
+                    label=str(raw_entry.get("label", "")),
+                    tokens=int(raw_entry.get("tokens", 0)),
+                    input_tokens=int(raw_entry.get("input_tokens", 0)),
+                    output_tokens=int(raw_entry.get("output_tokens", 0)),
+                    cost_usd=float(raw_entry.get("cost_usd", 0.0)),
+                    note=str(raw_entry.get("note", "")),
+                )
+            )
+
+        deltas: list[tuple[str, int]] = []
+        for raw_delta in data.get("always_on_deltas", []):
+            if isinstance(raw_delta, dict):
+                deltas.append(
+                    (str(raw_delta.get("label", "")), int(raw_delta.get("delta_bytes", 0)))
+                )
+            elif isinstance(raw_delta, (list, tuple)) and len(raw_delta) == 2:
+                deltas.append((str(raw_delta[0]), int(raw_delta[1])))
+
+        return cls(
+            k=k_val,
+            max_usd=max_usd,
+            max_tokens=max_tokens,
+            entries=entries,
+            always_on_deltas=deltas,
+        )

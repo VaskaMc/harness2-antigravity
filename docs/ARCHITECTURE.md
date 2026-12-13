@@ -1,4 +1,4 @@
-# Architecture Deep Dive (v2.0.0)
+# Architecture Deep Dive (v2.1.0)
 
 `harness2-antigravity` implements the **Harness² (Harness-Squared)** recursive agent-harnessing architecture from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224) as a pure-stdlib Python 3.11+ engine (`harness2_agy`) paired with a native Antigravity plugin bundle and stdio MCP server.
 
@@ -84,4 +84,12 @@ For each round $i \in \{1, \dots, k\}$:
 
 - **Blind Selection (`selection.py`)**: `assign_ids` shuffles candidates with a deterministic SHA-1 seed into `A..Z, AA..`. `parse_choice(text, valid_tags, allow_keep_base=...)` strictly matches `CHOICE: <TAG>`, fenced ```` ```choice ```` blocks, or standalone single-line tags (immune to prose pronouns like `"I"`).
 - **Experience Library (`library.py`)**: Stores `EXPERIENCE.md`, `meta.json`, and `tree/` per entry, maintains `index.json` + per-domain `INDEX.md` with lockfile + atomic `os.replace()`, ranks priors via pure-stdlib BM25 (`query()`), and tracks verification outcomes via `record_feedback(entry_id, verified=...)`.
-- **Smoke & Verification Suite (`benchmarks.py`)**: A zero-credential, subprocess-sandboxed (`python -I`, `scrub_env()`, timeout) smoke/verification suite across 5 factorized domains proving `inv` $\times$ `dom` complementarity, `KEEP_BASE` regression resistance, and prior-guided Task-2 transfer.
+- **Smoke & Verification Suite (`benchmarks.py`)**: A zero-credential, subprocess-sandboxed (`python -I`, `scrub_env()`, timeout) smoke/verification suite across **6 factorized domains** (including `code_algorithms` / `interval_merger`) proving `inv` $\times$ `dom` complementarity, `KEEP_BASE` regression resistance, and prior-guided Task-2 transfer.
+
+---
+
+## 7. Live Workspace Optimization, HTTP Proposers & Reporting (v2.1.0)
+
+- **`WorkspaceCommandAdapter` (`workspace_adapter.py`)**: Snapshots a target workspace into an isolated `TemporaryDirectory` (ignoring `.git`, `.venv`, `__pycache__`, `.harness2`), overlays candidate `Tree` edits without mutating the source workspace, executes `test_cmd` under `scrub_env()` with `timeout`, and returns an answer-free `RunView`. `apply_harness(workspace, tree, *, surface=ANTIGRAVITY_SURFACE)` applies the winning tree and returns `diff_summary`.
+- **Multi-Provider `StdlibHttpProposer` & `parse_tree_from_reply` (`proposers.py`)**: Supports `provider="gemini"` (Gemini `generateContent` + `x-goog-api-key` + `usageMetadata`), `provider="openai"` (`/v1/chat/completions` + `Authorization: Bearer` + `usage`), and `provider="custom"`. `parse_tree_from_reply()` extracts raw/fenced JSON `{"tree": {...}}` or `<file path="...">...</file>` blocks, merges onto `base_tree`, normalizes via `normalize_rel()`, and blocks path traversal.
+- **Reports & SARIF 2.1.0 (`report.py`)**: Provides `render_markdown_report()`, `render_html_report()` (zero-dependency self-contained HTML dashboard with `html.escape()` on all dynamic text, inline SVG bar charts, `KEEP_BASE` badges, and light/dark CSS), and `export_sarif()` (valid SARIF 2.1.0 JSON).

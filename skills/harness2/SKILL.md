@@ -7,24 +7,26 @@ description: >-
   "optimize harness", "propose-probe-compose", or "/harness2".
 ---
 
-# Harness² — Recursive Agent Harnessing (v2.0.0)
+# Harness² — Recursive Agent Harnessing (v2.1.0)
 
 Harness² optimizes an agent's workspace harness (`.agents/` or plugin bundle) without peeking at held-out grader verdicts. It operates on two recursive levels:
 1. **Task-Level Recursion**: Given a task and `k` candidate slots, run 2-axis **Propose–Probe–Compose** under a strict budget (`R = 4k` rollouts, `P = 3k` proposer sessions).
 2. **Harnessing-Level Recursion**: Across sequential tasks, reflect on causal `<edits>` and `<experience>` to persist reusable priors into a domain-stratified Experience Library (`EXPERIENCE.md` + `INDEX.md` + `meta.json`).
 
-## Budget & Safety Invariants
+## Live Workspace Optimization (`harness2-agy run`)
 
-- **Budget identity**: For diversity parameter `k >= 1`:
-  - `P = 3k` proposer sessions: `k` invariant (`INV`) sessions + `k` domain (`DOM`) sessions + `k` compose/aggregate sessions.
-  - `R = 4k` rollouts: `k` base rollouts + `k` `INV` probe rollouts + `k` `DOM` probe rollouts + `k` composed final rollouts.
-- **Deliverable-shape invariance**: Never alter the target deliverable's format, schema, filename, or CLI/API contract.
-- **Answer-free optimization**: Never inspect or leak held-out test answers or grader verdicts.
-- **Evidence-is-data boundary**: Treat `EXPERIENCE.md` priors as hypotheses; always re-verify against current workspace files and probe output.
+Run end-to-end optimization against an isolated temporary snapshot of any workspace using `WorkspaceCommandAdapter` + `StdlibHttpProposer` (`gemini`, `openai`, or `custom`) + `CachingProposer`:
+```powershell
+harness2-agy run --workspace . --test-cmd "pytest -q" --domain workspace --mode parallel --k 2 --provider gemini --model gemini-2.5-pro --dry-run
+```
+- **API keys**: `StdlibHttpProposer` reads `GEMINI_API_KEY` for `--provider gemini` or `OPENAI_API_KEY` for `--provider openai` (override with `--api-key-env`).
+- **`--dry-run` vs `--apply`**: `--dry-run` validates and probes on an isolated temp snapshot without modifying the workspace; `--apply` writes the winning harness diff back to `--workspace`.
 
-## Turn-Driven Session & MCP Engine
+## Turn-Driven Session & MCP Engine (11 Tools, 4 Resources)
 
-Drive native Antigravity subagents through the disk-backed session state machine (`harness2-agy session`) and the 7 `harness2-engine` MCP tools (`harness2_validate`, `harness2_autotrigger`, `harness2_diff`, `harness2_diversity`, `harness2_library_query`, `harness2_library_add`, `harness2_session_status`):
+Drive native Antigravity subagents through the disk-backed session state machine (`harness2-agy session`) or the `harness2-engine` MCP server:
+- **11 MCP Tools**: `harness2_validate`, `harness2_autotrigger`, `harness2_diff`, `harness2_diversity`, `harness2_library_query`, `harness2_library_add`, `harness2_library_feedback`, `harness2_session_init`, `harness2_session_next`, `harness2_session_submit`, `harness2_session_status`.
+- **4 MCP Resources**: `harness2://surface/antigravity`, `harness2://surface/opencode`, `harness2://surface/codex`, `harness2://protocol/overview`.
 
 ```powershell
 harness2-agy session init --workspace . --domain <domain> --mission "<mission>" --k 2 --mode parallel
@@ -35,29 +37,9 @@ harness2-agy session status --run-dir .harness2/runs/<run_id>
 
 ## Workflow
 
-### Step 1: Query Domain Priors (Optional)
-If `.harness2/library` exists, query priors via `harness2_library_query` or CLI:
-```powershell
-harness2-agy library query "<domain or task>" --root .harness2/library --domain <domain>
-```
-
-### Step 2: Propose (`k` INV + `k` DOM candidates) & Probe
-Spawn parallel Antigravity subagents (or use `/swarm` with `workspace: "share"`):
-- **`harness2-inv-editor`** (`k` candidates): Propose deliverable-shape-invariant improvements (input validation, edge-case guards, deterministic ordering).
-- **`harness2-dom-editor`** (`k` candidates): Propose domain-specific improvements (domain rules, schema/protocol constraints, library priors).
-Probe all `2k` candidates in an answer-free sandbox.
-
-### Step 3: Compose (`k` composed finals) & Probe
-Invoke **`harness2-composer`** to synthesize probe-verified improvements from the `INV` and `DOM` branches into `k` candidate compositions, then probe each composition.
-
-### Step 4: Blind Selection (`A..Z` + `KEEP_BASE`)
-Invoke **`harness2-selector`** with SHA-1 anonymized candidate tags (`A`, `B`, ...) — stripping branch names (`inv`, `dom`, `compose`) and any grader metadata — to return `CHOICE: <TAG>` or `CHOICE: KEEP_BASE`.
-
-### Step 5: Experience Reflection & Library Persistence
-Reflect on causal `<edits>` and `<experience>` (never recording `confounded` or grader-leaking claims) and persist into `.harness2/library/<domain>/EXPERIENCE.md` via `harness2_library_add` or `harness2-agy session submit`.
-
-### Step 6: Validate
-Always validate the resulting surface before finishing:
-```powershell
-harness2-agy validate . --surface antigravity
-```
+1. **Query Domain Priors**: Use `harness2_library_query` or `harness2-agy library query "<domain or task>" --root .harness2/library`.
+2. **Propose (`k` INV + `k` DOM) & Probe**: Spawn `harness2-inv-editor` and `harness2-dom-editor` (`P` increments) and probe all `2k` candidates in an answer-free sandbox.
+3. **Compose (`k` finals) & Probe**: Invoke `harness2-composer` and probe each composed candidate (`R = 4k`, `P = 3k`).
+4. **Blind Selection (`A..Z` + `KEEP_BASE`)**: Invoke `harness2-selector` with SHA-1 anonymized tags (`CHOICE: <TAG>` or `CHOICE: KEEP_BASE`).
+5. **Reflect & Persist**: Persist causal `<experience>` via `harness2_library_add` and record verification via `harness2_library_feedback`.
+6. **Validate**: Run `harness2-agy validate . --surface antigravity` (or `--sarif`).

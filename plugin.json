@@ -1,7 +1,7 @@
 {
   "name": "harness2",
   "displayName": "Harness² — Recursive Agent Harnessing",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Two-level recursive agent harnessing (2-axis Propose–Probe–Compose, Blind Selection, Experience Reflection, MCP Engine, and Domain-Stratified Library) for Antigravity.",
   "logo": "assets/logo.svg",
   "author": {

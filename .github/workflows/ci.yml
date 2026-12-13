@@ -37,13 +37,30 @@ jobs:
       - name: Validate Antigravity plugin surface
         run: harness2-agy validate .
 
+      - name: Smoke test SARIF 2.1.0 validation output
+        shell: python
+        run: |
+          import json
+          import subprocess
+
+          proc = subprocess.run(
+              ["harness2-agy", "validate", ".", "--sarif"],
+              text=True,
+              capture_output=True,
+              check=True,
+          )
+          sarif = json.loads(proc.stdout)
+          assert sarif.get("version") == "2.1.0", sarif
+          assert "runs" in sarif and len(sarif["runs"]) == 1, sarif
+          print("SARIF 2.1.0 smoke test passed")
+
       - name: Run plugin doctor check
         run: harness2-agy doctor --plugin-dir .
 
-      - name: Run deterministic benchmark suite (k=2)
+      - name: Run deterministic verification suite (k=2)
         run: harness2-agy bench --output ci_bench --k 2
 
-      - name: MCP stdio server smoke test
+      - name: MCP stdio server smoke test (11 tools + 4 resources)
         shell: python
         run: |
           import json
@@ -55,6 +72,8 @@ jobs:
               + "\n"
               + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
               + "\n"
+              + json.dumps({"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}})
+              + "\n"
           )
           proc = subprocess.run(
               [sys.executable, "-m", "harness2_agy.mcp_server"],
@@ -64,7 +83,9 @@ jobs:
               check=True,
           )
           lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
-          assert len(lines) == 2, f"Expected 2 JSON-RPC responses, got {len(lines)}: {proc.stdout}"
+          assert len(lines) == 3, f"Expected 3 JSON-RPC responses, got {len(lines)}: {proc.stdout}"
           tools = lines[1]["result"]["tools"]
-          assert len(tools) == 7, f"Expected 7 MCP tools, got {len(tools)}"
-          print("MCP stdio smoke test passed:", [t["name"] for t in tools])
+          resources = lines[2]["result"]["resources"]
+          assert len(tools) == 11, f"Expected 11 MCP tools, got {len(tools)}"
+          assert len(resources) == 4, f"Expected 4 MCP resources, got {len(resources)}"
+          print("MCP stdio smoke test passed:", len(tools), "tools,", len(resources), "resources")

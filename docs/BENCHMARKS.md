@@ -1,6 +1,6 @@
-# Smoke & Verification Suite + Custom `TaskAdapter` Guide (v2.0.0)
+# Smoke & Verification Suite + Custom `TaskAdapter` Guide (v2.1.0)
 
-`harness2-antigravity` includes a **deterministic, zero-credential Smoke & Verification Suite** in `harness2_agy/benchmarks.py` to verify Harness²'s 2-axis Propose–Probe–Compose engine, `R = 4k` / `P = 3k` budget identity, `KEEP_BASE` regression resistance, and prior-guided Experience Library transfer locally without API keys or network access.
+`harness2-antigravity` includes a **deterministic, zero-credential Smoke & Verification Suite** in `harness2_agy/benchmarks.py` to verify Harness²'s 2-axis Propose–Probe–Compose engine over harness **`Tree`** objects (normalized `dict[str, str]` file maps) and **`ContextTree`** directories (sanitized workspace snapshots), **`R = 4k` / `P = 3k`** budget identity (`R` rollouts, `P` proposer sessions), **`diversity`** (`unique_trees` and `mean_jaccard_distance` across candidates), `KEEP_BASE` regression resistance, and prior-guided Experience Library transfer locally without API keys or network access.
 
 ---
 
@@ -10,23 +10,27 @@
 # Quick deterministic demo (k=2)
 harness2-agy demo --output .tmp_demo --k 2
 
-# Full 5-domain smoke & verification suite
+# Full 6-domain smoke & verification suite
 harness2-agy bench --output .tmp_bench --k 2 --modes parallel sequential
+
+# Re-render HTML dashboard from an existing report.json
+harness2-agy report --input .tmp_bench/report.json --html .tmp_bench/report.html
 ```
 
 Outputs in `--output`:
-- `report.json`: Base, INV-only, DOM-only, Parallel, Sequential, `KEEP_BASE` rate, `R=4k`, `P=3k`, `aux_sessions`, diversity for every mode, and Task-2 prior-guided transfer metrics.
-- `report.md`: Human-readable summary table.
+- `report.json`: Base, INV-only, DOM-only, Parallel, Sequential, `KEEP_BASE` rate, `R=4k`, `P=3k`, `aux_sessions`, `diversity` for every mode, and Task-2 prior-guided transfer metrics.
+- `report.md`: Human-readable summary table (`render_markdown_report`).
+- `report.html`: Zero-dependency self-contained HTML dashboard (`render_html_report`) with `html.escape()`, inline SVG bar charts, `KEEP_BASE` badges, and light/dark CSS.
 
 ### Subprocess Sandbox & Probe/Oracle Separation
 - **Sandboxed Execution (`_exec_script_sandboxed`)**: Candidate scripts run in an isolated subprocess (`python -I` with `scrub_env()`, temporary `cwd`, and `timeout`), communicating over JSON stdin/stdout.
-- **Strict Probe/Oracle Separation**: `adapter.run()` executes the candidate and returns observable `RunView` evidence **without** comparing against `expected` or leaking oracle hints into `RunView.error`. `adapter.grade(task, run_view)` grades strictly outside recursion and blind selection.
+- **Strict Probe/Oracle Separation**: `adapter.run()` executes the candidate and returns observable **`RunView`** evidence (factual `output`, `trace`, `error`, `exit_code`, `artifacts`) **without** comparing against `expected` or leaking oracle hints into `RunView.error`. `adapter.grade(task, run_view)` grades strictly outside recursion and blind selection.
 
 ---
 
-## 2. Built-in 5 Factorized Domains
+## 2. Built-in 6 Factorized Domains
 
-Domains 1–4 are **factorized** so that **neither INV-only nor DOM-only reaches 100%**—only **Compose** (combining both axes) achieves `100%`. Domain 5 tests adversarial regression resistance (`KEEP_BASE`). Each domain also includes a distinct **Task 2** schema/script interface so verbatim Task-1 tree copying fails (`0%`), requiring `Library` prior-guided adaptation (`EXPERIENCE.md`) to reach `100%`.
+Domains 1–4 and 6 are **factorized**—meaning each task splits into two independent defects (**Invariant** vs **Domain**) so that **neither INV-only nor DOM-only reaches 100%**; only **Compose** (combining both axes) achieves `100%`. Domain 5 tests adversarial regression resistance (`KEEP_BASE`). Each domain also includes a distinct **Task 2** schema/script interface so verbatim Task-1 tree copying fails (`0%`), requiring `Library` prior-guided adaptation (`EXPERIENCE.md`) to reach `100%`.
 
 | # | Domain | INV Axis Fix | DOM Axis Fix | Compose / Selection Result |
 | --- | --- | --- | --- | --- |
@@ -35,6 +39,7 @@ Domains 1–4 are **factorized** so that **neither INV-only nor DOM-only reaches
 | 3 | `software_qa` | Deterministic key order & strict stripping | Required nullable (`None`) field retention | Only Compose = `100%` |
 | 4 | `security_hygiene` | Non-string safe traversal | Bearer/API-key/email redaction preserving audit IDs | Only Compose = `100%` |
 | 5 | `regression_guard` | Adversarial `KEEP_BASE` track | Base already passes `100%`; noisy candidates regress | Blind Selection chooses `CHOICE: KEEP_BASE` (`100%`) |
+| 6 | `code_algorithms` (`interval_merger`) | Unsorted/empty/single-element safety & int coercion | Touching/overlapping interval merge (`[1,3],[3,5] -> [1,5]`) | Only Compose = `100%`; Task-2 `merge_windows` = `100%` |
 
 ---
 
