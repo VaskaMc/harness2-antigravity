@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,13 +34,13 @@ def _exec_script(tree: Tree, script_path: str, func_name: str, payload: dict[str
     if not code.strip():
         raise RuntimeError(f"Missing script {script_path}")
     ns: dict[str, Any] = {}
-    exec(compile(code, script_path, "exec"), ns)
+    exec(compile(code, script_path, "exec"), ns)  # noqa: S102
     fn = ns.get(func_name)
     if not callable(fn):
-        raise RuntimeError(f"{script_path} does not define callable {func_name}()")
+        raise TypeError(f"{script_path} does not define callable {func_name}()")
     result = fn(payload)
     if not isinstance(result, dict):
-        raise RuntimeError(f"{func_name}() must return a dict")
+        raise TypeError(f"{func_name}() must return a dict")
     return result
 
 
@@ -119,7 +120,7 @@ class AccountingLedgerAdapter:
                 tokens=140,
                 latency_s=0.02,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return RunView(
                 task_id=bt.task_id,
                 prompt=bt.prompt,
@@ -215,7 +216,7 @@ class ConfigForensicsAdapter:
                 tokens=160,
                 latency_s=0.02,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return RunView(
                 task_id=bt.task_id,
                 prompt=bt.prompt,
@@ -298,7 +299,7 @@ class ContractVerifyAdapter:
                 tokens=150,
                 latency_s=0.02,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return RunView(
                 task_id=bt.task_id,
                 prompt=bt.prompt,
@@ -314,44 +315,50 @@ class ContractVerifyAdapter:
 
 def _fixed_script_for_domain(domain: str) -> tuple[str, str]:
     if domain == "accounting":
-        return (
-            "scripts/summarize.py",
-            "def summarize(payload):\n"
-            "    txns = payload.get('transactions', [])\n"
-            "    net = round(sum(float(t['amount']) for t in txns), 2)\n"
-            "    return {'net': net, 'count': len(txns)}\n",
-        )
+        code = textwrap.dedent(
+            """
+            def summarize(payload):
+                txns = payload.get('transactions', [])
+                net = round(sum(float(t['amount']) for t in txns), 2)
+                return {'net': net, 'count': len(txns)}
+            """
+        ).lstrip("\n")
+        return ("scripts/summarize.py", code)
     if domain == "devops_forensics":
-        return (
-            "scripts/analyze_logs.py",
-            "def analyze(payload):\n"
-            "    lines = payload.get('log', '').splitlines()\n"
-            "    events = []\n"
-            "    stacks = []\n"
-            "    cur_stack = []\n"
-            "    for ln in lines:\n"
-            "        if ln.startswith('ERROR') or ln.startswith('CRITICAL'):\n"
-            "            if cur_stack:\n"
-            "                stacks.append(' | '.join(cur_stack))\n"
-            "                cur_stack = []\n"
-            "            events.append(ln)\n"
-            "        elif ln.startswith('  ') and events:\n"
-            "            cur_stack.append(ln.strip())\n"
-            "        else:\n"
-            "            if cur_stack:\n"
-            "                stacks.append(' | '.join(cur_stack))\n"
-            "                cur_stack = []\n"
-            "    if cur_stack:\n"
-            "        stacks.append(' | '.join(cur_stack))\n"
-            "    return {'events': events, 'stacks': stacks}\n",
-        )
-    return (
-        "scripts/format_response.py",
-        "def format_response(payload):\n"
-        "    required = payload.get('required', [])\n"
-        "    data = payload.get('data', {})\n"
-        "    return {k: data.get(k, None) for k in required}\n",
-    )
+        code = textwrap.dedent(
+            """
+            def analyze(payload):
+                lines = payload.get('log', '').splitlines()
+                events = []
+                stacks = []
+                cur_stack = []
+                for ln in lines:
+                    if ln.startswith('ERROR') or ln.startswith('CRITICAL'):
+                        if cur_stack:
+                            stacks.append(' | '.join(cur_stack))
+                            cur_stack = []
+                        events.append(ln)
+                    elif ln.startswith('  ') and events:
+                        cur_stack.append(ln.strip())
+                    else:
+                        if cur_stack:
+                            stacks.append(' | '.join(cur_stack))
+                            cur_stack = []
+                if cur_stack:
+                    stacks.append(' | '.join(cur_stack))
+                return {'events': events, 'stacks': stacks}
+            """
+        ).lstrip("\n")
+        return ("scripts/analyze_logs.py", code)
+    code = textwrap.dedent(
+        """
+        def format_response(payload):
+            required = payload.get('required', [])
+            data = payload.get('data', {})
+            return {k: data.get(k, None) for k in required}
+        """
+    ).lstrip("\n")
+    return ("scripts/format_response.py", code)
 
 
 class DeterministicProposer:
@@ -382,7 +389,7 @@ class DeterministicProposer:
             "software_qa": "strict-contract",
         }[domain]
 
-        if stage.startswith("parallel-agg") or stage.startswith("seq-synth") or stage.startswith("agg") or stage.startswith("c"):
+        if stage.startswith(("parallel-agg", "seq-synth", "agg", "c")):
             skill_name = skill_base
             tree: Tree = {
                 "rules/AGENTS.md": (

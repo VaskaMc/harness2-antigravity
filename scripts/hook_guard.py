@@ -70,7 +70,7 @@ def main() -> int:
         if not isinstance(payload, dict):
             sys.stdout.write("{}")
             return 0
-    except Exception:
+    except Exception:  # noqa: BLE001 — hooks must fail open on malformed stdin
         sys.stdout.write("{}")
         return 0
 
@@ -94,7 +94,7 @@ def main() -> int:
                 return 0
         elif event == "PostToolUse":
             _post_tool_hygiene(payload)
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 — hooks must fail open without crashing tool loop
         pass
 
     sys.stdout.write("{}")

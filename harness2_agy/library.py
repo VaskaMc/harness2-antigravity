@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from .surface import ANTIGRAVITY_SURFACE, SurfaceSpec
 from .tree import Tree, read_tree, write_tree
@@ -167,9 +167,8 @@ class Library:
         for entry in self.entries(domain):
             eid = str(entry.get("id", ""))
             ename = str(entry.get("name", ""))
-            if eid not in keep and ename not in keep:
-                if self.forget(eid):
-                    removed.append(eid)
+            if eid not in keep and ename not in keep and self.forget(eid):
+                removed.append(eid)
         return removed
 
     def rebuild_index(self) -> list[dict[str, object]]:

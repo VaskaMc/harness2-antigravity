@@ -72,9 +72,7 @@ def is_allowed(path: str, surface: SurfaceSpec = ANTIGRAVITY_SURFACE) -> bool:
         return True
     if re.fullmatch(surface.subagent_pattern, rel):
         return True
-    if rel.startswith("scripts/"):
-        return True
-    return False
+    return rel.startswith("scripts/")
 
 
 def read_tree(root: Path | str, surface: SurfaceSpec = ANTIGRAVITY_SURFACE) -> Tree:
@@ -405,9 +403,7 @@ def validate(tree: Tree, surface: SurfaceSpec = ANTIGRAVITY_SURFACE) -> dict[str
 
     for path, content in sorted(tree.items()):
         for match in _PY_REF_RE.finditer(content):
-            ref = match.group(1)
-            if ref.startswith("./"):
-                ref = ref[2:]
+            ref = match.group(1).removeprefix("./")
             if ref not in tree:
                 errs.append(f"{path}: references missing python script {ref!r}")
 

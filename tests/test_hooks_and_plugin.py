@@ -22,6 +22,7 @@ def _run_hook(payload: str, cwd: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         cwd=str(cwd),
         timeout=10,
+        check=False,
     )
 
 

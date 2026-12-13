@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 from harness2_agy.benchmarks import run_benchmark_suite, run_demo
-from harness2_agy.library import Library
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,6 +19,7 @@ def _run_cli(*args: str, cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[s
         capture_output=True,
         cwd=str(cwd),
         timeout=30,
+        check=False,
     )
 
 
