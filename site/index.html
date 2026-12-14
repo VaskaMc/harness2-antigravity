@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harness² for Google Antigravity (Google Harness 2) — Recursive Agent Harnessing Plugin &amp; MCP Server</title>
+  <meta name="description" content="Open-source Google Antigravity plugin, pure-stdlib Python 3.11+ engine, and 12-tool MCP server implementing Google Research's Harness² (arXiv:2610.14224) Propose–Probe–Compose recursive agent harnessing.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <link rel="canonical" href="https://vaskamc.github.io/harness2-antigravity/">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Harness² for Google Antigravity">
+  <meta property="og:title" content="Harness² for Google Antigravity (Google Harness 2) — Recursive Agent Harnessing Plugin &amp; MCP Server">
+  <meta property="og:description" content="Open-source Google Antigravity plugin, pure-stdlib Python 3.11+ engine, and 12-tool MCP server implementing Google Research's Harness² (arXiv:2610.14224).">
+  <meta property="og:url" content="https://vaskamc.github.io/harness2-antigravity/">
+  <meta property="og:image" content="https://vaskamc.github.io/harness2-antigravity/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Harness² for Google Antigravity social preview card">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Harness² for Google Antigravity (Google Harness 2)">
+  <meta name="twitter:description" content="Pure-stdlib Python 3.11+ engine, 12-tool stdio MCP server, and native plugin for Google Antigravity (arXiv:2610.14224).">
+  <meta name="twitter:image" content="https://vaskamc.github.io/harness2-antigravity/social-preview.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "Harness² for Google Antigravity",
+        "alternateName": ["Google Harness 2", "Harness Squared", "harness2-antigravity"],
+        "description": "Open-source Google Antigravity plugin, pure-stdlib Python 3.11+ engine, and 12-tool MCP server implementing Google Research's Harness² (arXiv:2610.14224) Propose–Probe–Compose recursive agent harnessing.",
+        "url": "https://vaskamc.github.io/harness2-antigravity/",
+        "codeRepository": "https://github.com/VaskaMc/harness2-antigravity",
+        "programmingLanguage": "Python",
+        "runtimePlatform": "Google Antigravity",
+        "softwareVersion": "2.2.0",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "author": {
+          "@type": "Person",
+          "name": "Vasif Majidli",
+          "url": "https://github.com/VaskaMc"
+        },
+        "isBasedOn": {
+          "@type": "ScholarlyArticle",
+          "name": "Harness²: Recursive Agent Harnessing for an Open World",
+          "url": "https://arxiv.org/abs/2610.14224"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Google Harness 2 (Harness²)?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Harness² (Google Research, arXiv:2610.14224) is a recursive agent harnessing framework that optimizes the environment around a frozen LLM—prompts, rules, skills, subagents, scripts, and lifecycle hooks—through 2-axis Propose–Probe–Compose and a cross-task Experience Library rather than retraining model weights."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Google Antigravity use Harness²?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. harness2-antigravity maps every Harness² component natively to Google Antigravity (rules/AGENTS.md, skills/*/SKILL.md, agents/*.md, scripts/*.py, hooks.json, and mcp_config.json), exposing 12 MCP tools and 4 resources via harness2-engine plus a turn-driven harness2-agy session workflow."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Google Harness 2 nedir ve Antigravity kullanabilir mi?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Google Harness 2 (Harness²), yapay zeka modelinin ağırlıklarını değiştirmeden etrafındaki ajan altyapısını (kurallar, beceriler, alt ajanlar, kancalar ve bellek) özyinelemeli olarak geliştiren bir yöntemdir. harness2-antigravity eklentisi ve 12 araçlı MCP sunucusu ile Google Antigravity üzerinde doğrudan kullanılabilir."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I migrate an OpenCode or Codex Harness² setup to Antigravity?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run harness2-agy convert <src_dir> --from opencode --to antigravity --output <dst_dir> (or --from codex), or invoke the harness2_convert MCP tool to translate rules, skills, subagents, scripts, and hooks into a validated Antigravity plugin."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does harness2-antigravity require external dependencies or paid API keys?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The core engine, CLI, 12-tool MCP server, and 6-domain subprocess-sandboxed verification suite run purely on the Python 3.11+ standard library with zero third-party dependencies. Live LLM optimization via harness2-agy run supports Gemini, OpenAI, Anthropic, and custom REST endpoints."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #0f172a;
+      --muted: #475569;
+      --card: #f8fafc;
+      --border: #cbd5e1;
+      --accent: #1d4ed8;
+      --accent-fg: #ffffff;
+      --code-bg: #f1f5f9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --fg: #f1f5f9;
+        --muted: #94a3b8;
+        --card: #111c33;
+        --border: #263449;
+        --accent: #3b82f6;
+        --accent-fg: #ffffff;
+        --code-bg: #1e293b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 0 20px; }
+    header { border-bottom: 1px solid var(--border); padding: 16px 0; }
+    nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; color: var(--fg); text-decoration: none; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 16px; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-weight: 500; padding: 8px 4px; min-height: 44px; display: inline-flex; align-items: center; }
+    .nav-links a:hover { color: var(--accent); }
+    main { padding: 40px 0 64px; }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.15; margin: 0 0 16px; }
+    h2 { font-size: 1.55rem; margin: 44px 0 14px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    h3 { font-size: 1.15rem; margin: 22px 0 8px; }
+    .lead { font-size: 1.12rem; color: var(--muted); max-width: 78ch; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 28px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 12px 22px;
+      border-radius: 8px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      color: var(--fg);
+      background: var(--card);
+    }
+    .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+    .hero-img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); display: block; margin-top: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 20px 0; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .card h3 { margin-top: 0; }
+    pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); border-radius: 6px; }
+    code { padding: 2px 6px; font-size: 0.92em; }
+    pre { padding: 14px 16px; overflow-x: auto; border: 1px solid var(--border); }
+    pre code { padding: 0; background: transparent; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+    th { background: var(--card); }
+    footer { border-top: 1px solid var(--border); padding: 28px 0; color: var(--muted); font-size: 0.95rem; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav aria-label="Primary navigation">
+        <a class="brand" href="https://vaskamc.github.io/harness2-antigravity/">
+          <img src="logo.svg" alt="Harness² for Google Antigravity logo" width="32" height="32">
+          <span>Harness² for Antigravity</span>
+        </a>
+        <div class="nav-links">
+          <a href="#architecture">Architecture</a>
+          <a href="#quickstart">Quickstart</a>
+          <a href="#benchmarks">Verification</a>
+          <a href="#faq">FAQ</a>
+          <a href="https://github.com/VaskaMc/harness2-antigravity">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section aria-labelledby="hero-title">
+      <h1 id="hero-title">Harness² for Google Antigravity (Google Harness 2)</h1>
+      <p class="lead">
+        An open-source, zero-dependency Python 3.11+ recursive agent harnessing engine, 12-tool stdio MCP server (<code>harness2-engine</code>), and native Google Antigravity plugin implementing <a href="https://arxiv.org/abs/2610.14224">Harness²: Recursive Agent Harnessing for an Open World (arXiv:2610.14224)</a>.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/VaskaMc/harness2-antigravity">View Repository on GitHub</a>
+        <a class="btn" href="https://github.com/VaskaMc/harness2-antigravity/releases/tag/v2.2.0">Download Release v2.2.0</a>
+        <a class="btn" href="https://arxiv.org/abs/2610.14224">Read Paper (arXiv:2610.14224)</a>
+      </div>
+      <img class="hero-img" src="social-preview.png" alt="Harness² for Google Antigravity overview card showing 12-tool MCP server, Propose–Probe–Compose, and Apache 2.0 license" width="1280" height="640">
+    </section>
+
+    <section id="architecture" aria-labelledby="arch-title">
+      <h2 id="arch-title">Two-Level Recursive Agent Harnessing</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>1. Within-Task Recursion</h3>
+          <p>Splits proposals into <strong>Invariant (<code>inv</code>)</strong> and <strong>Domain (<code>dom</code>)</strong> axes, probes <code>2k</code> candidates in isolated sandboxes, composes <code>k</code> finals, and selects via anonymized <code>A..Z</code> + <code>KEEP_BASE</code> blind selection under exact <code>R = 4k</code> / <code>P = 3k</code> accounting.</p>
+        </article>
+        <article class="card">
+          <h3>2. Cross-Task Experience Library</h3>
+          <p>Distills causal <code>&lt;experience&gt;</code> lessons into domain-stratified <code>EXPERIENCE.md</code> and <code>INDEX.md</code> stores ranked with pure-stdlib BM25 and verification feedback decay.</p>
+        </article>
+        <article class="card">
+          <h3>3. Native Antigravity &amp; Cross-Surface</h3>
+          <p>Maps directly to <code>rules/AGENTS.md</code>, <code>skills/*/SKILL.md</code>, <code>agents/*.md</code>, <code>hooks.json</code>, and <code>mcp_config.json</code>, plus lossless conversion across Antigravity, OpenCode, and Codex.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="quickstart" aria-labelledby="qs-title">
+      <h2 id="qs-title">Quickstart &amp; CLI</h2>
+      <pre><code>git clone https://github.com/VaskaMc/harness2-antigravity.git
+cd harness2-antigravity
+python -m pip install -e ".[dev]"
+
+harness2-agy validate .
+harness2-agy doctor --plugin-dir .
+harness2-agy bench --output bench_out --k 2
+harness2-agy init my-harness --surface antigravity
+harness2-agy convert my-harness --from antigravity --to codex --output my-harness-codex</code></pre>
+      <p>
+        See the <a href="https://github.com/VaskaMc/harness2-antigravity/blob/main/docs/ANTIGRAVITY_GUIDE.md">Antigravity Plugin &amp; MCP Guide</a> and <a href="https://github.com/VaskaMc/harness2-antigravity/blob/main/docs/ARCHITECTURE.md">Architecture Deep Dive</a> on GitHub.
+      </p>
+    </section>
+
+    <section id="benchmarks" aria-labelledby="bench-title">
+      <h2 id="bench-title">Verified 6-Domain Smoke &amp; Verification Suite (v2.2.0)</h2>
+      <p>Measured with <code>harness2-agy bench --k 2</code> (<code>R = 8</code>, <code>P = 6</code>, <code>unique = 4</code>, <code>mean_jaccard_distance = 0.6333</code>):</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Domain</th>
+            <th>Base</th>
+            <th>INV-Only</th>
+            <th>DOM-Only</th>
+            <th>Parallel / Sequential</th>
+            <th>Selected (KEEP_BASE)</th>
+            <th>Task-2 Transfer</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>accounting</code></td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0%</td><td>100.0% (A)</td><td>100.0%</td></tr>
+          <tr><td><code>devops_forensics</code></td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0%</td><td>100.0% (A)</td><td>100.0%</td></tr>
+          <tr><td><code>software_qa</code></td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0%</td><td>100.0% (A)</td><td>100.0%</td></tr>
+          <tr><td><code>security_hygiene</code></td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0%</td><td>100.0% (A)</td><td>100.0%</td></tr>
+          <tr><td><code>regression_guard</code></td><td>100.0%</td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0% (KEEP_BASE)</td><td>100.0%</td></tr>
+          <tr><td><code>code_algorithms</code></td><td>0.0%</td><td>0.0%</td><td>0.0%</td><td>100.0%</td><td>100.0% (A)</td><td>100.0%</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Frequently Asked Questions (FAQ)</h2>
+
+      <h3>What is Google Harness 2 (Harness²)?</h3>
+      <p>Harness² (Google Research, arXiv:2610.14224) is a recursive agent harnessing framework that optimizes the environment around a frozen LLM—prompts, rules, skills, subagents, scripts, and lifecycle hooks—through 2-axis Propose–Probe–Compose and a cross-task Experience Library rather than retraining model weights.</p>
+
+      <h3>Can Google Antigravity use Harness²?</h3>
+      <p>Yes. <code>harness2-antigravity</code> maps every Harness² component natively to Google Antigravity (<code>rules/AGENTS.md</code>, <code>skills/*/SKILL.md</code>, <code>agents/*.md</code>, <code>scripts/*.py</code>, <code>hooks.json</code>, and <code>mcp_config.json</code>), exposing 12 MCP tools and 4 resources via <code>harness2-engine</code> plus a turn-driven <code>harness2-agy session</code> workflow.</p>
+
+      <h3>Google Harness 2 nedir ve Antigravity kullanabilir mi?</h3>
+      <p>Google Harness 2 (Harness²), yapay zeka modelinin ağırlıklarını değiştirmeden etrafındaki ajan altyapısını (kurallar, beceriler, alt ajanlar, kancalar ve bellek) özyinelemeli olarak geliştiren bir yöntemdir. <code>harness2-antigravity</code> eklentisi ve 12 araçlı MCP sunucusu ile Google Antigravity üzerinde doğrudan kullanılabilir.</p>
+
+      <h3>How do I migrate an OpenCode or Codex Harness² setup to Antigravity?</h3>
+      <p>Run <code>harness2-agy convert &lt;src_dir&gt; --from opencode --to antigravity --output &lt;dst_dir&gt;</code> (or <code>--from codex</code>), or invoke the <code>harness2_convert</code> MCP tool to translate rules, skills, subagents, scripts, and hooks into a validated Antigravity plugin.</p>
+
+      <h3>Does harness2-antigravity require external dependencies or paid API keys?</h3>
+      <p>No. The core engine, CLI, 12-tool MCP server, and 6-domain subprocess-sandboxed verification suite run purely on the Python 3.11+ standard library with zero third-party dependencies. Live LLM optimization via <code>harness2-agy run</code> supports Gemini, OpenAI, Anthropic, and custom REST endpoints.</p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>
+        <strong>Harness² for Google Antigravity</strong> · Apache License 2.0 ·
+        <a href="https://github.com/VaskaMc/harness2-antigravity">Source on GitHub</a> ·
+        <a href="https://github.com/VaskaMc/harness2-antigravity/blob/main/CITATION.cff">Cite (CITATION.cff)</a> ·
+        <a href="https://github.com/VaskaMc/harness2-antigravity/blob/main/NOTICE">Attribution Notice</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

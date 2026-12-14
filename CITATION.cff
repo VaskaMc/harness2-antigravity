@@ -1,0 +1,48 @@
+cff-version: 1.2.0
+title: "Harness² for Google Antigravity"
+message: "If you use harness2-antigravity in your research or agent workflows, please cite both this software and the Harness² paper."
+type: software
+version: "2.2.0"
+date-released: "2026-12-14"
+license: Apache-2.0
+repository-code: "https://github.com/VaskaMc/harness2-antigravity"
+url: "https://vaskamc.github.io/harness2-antigravity/"
+authors:
+  - family-names: Majidli
+    given-names: Vasif
+keywords:
+  - harness2
+  - google-harness-2
+  - harness-squared
+  - google-antigravity
+  - antigravity-plugin
+  - recursive-agent-harnessing
+  - mcp-server
+  - model-context-protocol
+  - propose-probe-compose
+  - ai-agents
+references:
+  - type: article
+    title: "Harness²: Recursive Agent Harnessing for an Open World"
+    authors:
+      - family-names: Xu
+        given-names: Ruiyao
+      - family-names: Chen
+        given-names: Yanfei
+      - family-names: CuiZhu
+        given-names: Zhongying
+      - family-names: Dalvi Mishra
+        given-names: Bhavana
+      - family-names: Ming
+        given-names: Yifei
+      - family-names: Yu
+        given-names: Han
+      - family-names: Han
+        given-names: Rujun
+      - family-names: Lee
+        given-names: Chen-Yu
+      - family-names: Pfister
+        given-names: Tomas
+    year: 2026
+    journal: "arXiv preprint arXiv:2610.14224"
+    url: "https://arxiv.org/abs/2610.14224"

@@ -5,10 +5,35 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "harness2-antigravity"
 version = "2.2.0"
-description = "Pure-stdlib self-improving harness for Google Antigravity plugins, rules, skills, agents, and hooks."
+description = "Google Harness 2 (Harness²) plugin, pure-stdlib Python engine, and 12-tool MCP server for Google Antigravity — recursive agent harnessing (arXiv:2610.14224)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+authors = [{ name = "Vasif Majidli" }]
+keywords = [
+    "harness2",
+    "google-harness-2",
+    "harness-squared",
+    "google-antigravity",
+    "antigravity-plugin",
+    "recursive-agent-harnessing",
+    "mcp-server",
+    "model-context-protocol",
+    "propose-probe-compose",
+    "ai-agents",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 dependencies = []
 
 [project.optional-dependencies]
@@ -16,6 +41,14 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.4",
 ]
+
+[project.urls]
+Homepage = "https://vaskamc.github.io/harness2-antigravity/"
+Documentation = "https://vaskamc.github.io/harness2-antigravity/"
+Repository = "https://github.com/VaskaMc/harness2-antigravity"
+Releases = "https://github.com/VaskaMc/harness2-antigravity/releases"
+Changelog = "https://github.com/VaskaMc/harness2-antigravity/blob/main/CHANGELOG.md"
+Issues = "https://github.com/VaskaMc/harness2-antigravity/issues"
 
 [project.scripts]
 harness2-agy = "harness2_agy.cli:main"

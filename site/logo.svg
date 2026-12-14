@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Harness2 Recursive Square Logo">
+  <defs>
+    <linearGradient id="h2-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A73E8" />
+      <stop offset="100%" stop-color="#0D47A1" />
+    </linearGradient>
+    <linearGradient id="h2-accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34A853" />
+      <stop offset="100%" stop-color="#1E8E3E" />
+    </linearGradient>
+  </defs>
+  <!-- Outer frame with ~10% margin (26px) -->
+  <rect x="26" y="26" width="204" height="204" rx="36" fill="url(#h2-bg)" stroke="#8AB4F8" stroke-width="4" />
+  <!-- Level-1 recursive square (Harnessing) -->
+  <rect x="54" y="54" width="148" height="148" rx="22" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-opacity="0.92" />
+  <!-- Corner nodes representing Propose / Probe / Compose / Library -->
+  <circle cx="54" cy="54" r="9" fill="#FBBC05" stroke="#1E293B" stroke-width="2.5" />
+  <circle cx="202" cy="54" r="9" fill="#34A853" stroke="#1E293B" stroke-width="2.5" />
+  <circle cx="54" cy="202" r="9" fill="#EA4335" stroke="#1E293B" stroke-width="2.5" />
+  <circle cx="202" cy="202" r="9" fill="#4285F4" stroke="#FFFFFF" stroke-width="2.5" />
+  <!-- Level-2 inner rotated recursive square (Task-level) -->
+  <rect x="86" y="86" width="84" height="84" rx="14" transform="rotate(45 128 128)" fill="url(#h2-accent)" stroke="#FFFFFF" stroke-width="5" />
+  <!-- Inner core H2 mark -->
+  <rect x="108" y="108" width="40" height="40" rx="8" fill="#0F172A" fill-opacity="0.88" stroke="#FBBC05" stroke-width="3" />
+  <text x="128" y="135" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-weight="800" font-size="20" fill="#FFFFFF">H²</text>
+</svg>

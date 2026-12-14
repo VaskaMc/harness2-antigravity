@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vaskamc.github.io/harness2-antigravity/sitemap.xml

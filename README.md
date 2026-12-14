@@ -1,20 +1,23 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Harness² for Google Antigravity" width="100%" />
+  <img src="assets/banner.svg" alt="Harness² (Google Harness 2) — Recursive Agent Harnessing Plugin and Stdio MCP Server for Google Antigravity" width="100%" />
 </p>
 
 <p align="center">
+  <a href="https://vaskamc.github.io/harness2-antigravity/"><img src="https://img.shields.io/badge/Docs-GitHub_Pages-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Documentation Website" /></a>
   <a href="https://github.com/VaskaMc/harness2-antigravity/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-passing-brightgreen?style=flat-square" alt="CI Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="License: Apache 2.0" /></a>
   <a href="https://arxiv.org/abs/2610.14224"><img src="https://img.shields.io/badge/arXiv-2610.14224-b31b1b.svg?style=flat-square" alt="arXiv:2610.14224" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/Dependencies-Zero_(stdlib_only)-success?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Release-v2.2.0-informational?style=flat-square" alt="Release v2.2.0" />
+  <a href="https://github.com/VaskaMc/harness2-antigravity/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-informational?style=flat-square" alt="Release v2.2.0" /></a>
 </p>
 
-# Harness² for Google Antigravity
+# Harness² for Google Antigravity (Google Harness 2)
 
-**Recursive Agent Harnessing** — a pure-stdlib Python 3.11+ engine, stdio MCP server, and native Google Antigravity plugin implementing the **Harness²** methodology from [*Harnessing Agents at Scale: Recursive Agent Harnessing* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224).
+**Google Harness 2 (Harness² / Harness Squared)** for **Google Antigravity** — a zero-dependency, pure-stdlib Python 3.11+ engine, 12-tool stdio MCP server (`harness2-engine`), and native Antigravity plugin implementing **recursive agent harnessing** (`Propose–Probe–Compose` + BM25 **Experience Library**) from [*Harness²: Recursive Agent Harnessing for an Open World* (arXiv:2610.14224)](https://arxiv.org/abs/2610.14224).
 
+> **Documentation**: Browse the full landing page & guides at **[vaskamc.github.io/harness2-antigravity](https://vaskamc.github.io/harness2-antigravity/)**.
+>
 > **Community Attribution**: This repository is an independent, community-maintained Apache-2.0 implementation and Antigravity-native adaptation of Google Research's [`google-research/harness2`](https://github.com/google-research/harness2) methodology. It is not an official Google or Google Research product. See [NOTICE](NOTICE) for details.
 
 ---
@@ -152,17 +155,33 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for domain details and how to autho
 
 ---
 
+## Frequently Asked Questions (FAQ)
+
+### What is Google Harness 2 (Harness²)?
+**Harness²** (Google Research, `arXiv:2610.14224`) is a recursive agent harnessing framework that optimizes the environment around a frozen LLM—prompts, rules, skills, subagents, scripts, and lifecycle hooks—rather than retraining model weights.
+
+### Can Google Antigravity use Harness²?
+Yes. `harness2-antigravity` maps every Harness² component natively to Google Antigravity (`rules/AGENTS.md`, `skills/*/SKILL.md`, `agents/*.md`, `scripts/*.py`, `hooks.json`, and `mcp_config.json`), exposing 12 MCP tools and 4 resources via `harness2-engine` plus a turn-driven `harness2-agy session` workflow.
+
+### How do I migrate an OpenCode or Codex Harness² setup to Antigravity?
+Run `harness2-agy convert <src_dir> --from opencode --to antigravity --output <dst_dir>` (or `--from codex`), or call the `harness2_convert` MCP tool. It translates always-on rules, skills, `.md`/`.toml` subagents, scripts, and `.codex/hooks.json` into validated Antigravity plugin format.
+
+### Does `harness2-antigravity` require external dependencies or paid API keys?
+No. The core engine, CLI, MCP server, and 6-domain sandboxed verification suite (`harness2-agy demo` / `bench`) run purely on the Python 3.11+ standard library with zero third-party packages and zero credentials. When you want live LLM optimization via `harness2-agy run`, built-in `StdlibHttpProposer` adapters support Gemini, OpenAI, Anthropic, and custom REST endpoints.
+
+---
+
 ## Citation
 
-If you build on Harness² or use `harness2-antigravity` in your research, please cite the original paper:
+If you build on Harness² or use `harness2-antigravity` in your research, please cite the original paper (and see [CITATION.cff](CITATION.cff)):
 
 ```bibtex
 @article{xu2026harness2,
-  title={Harnessing Agents at Scale: Recursive Agent Harnessing},
-  author={Xu, ... and Google Research},
-  journal={arXiv preprint arXiv:2610.14224},
-  year={2026},
-  url={https://arxiv.org/abs/2610.14224}
+  title   = {Harness$^2$: Recursive Agent Harnessing for an Open World},
+  author  = {Xu, Ruiyao and Chen, Yanfei and CuiZhu, Zhongying and Dalvi Mishra, Bhavana and Ming, Yifei and Yu, Han and Han, Rujun and Lee, Chen-Yu and Pfister, Tomas},
+  journal = {arXiv preprint arXiv:2610.14224},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2610.14224}
 }
 ```
 
